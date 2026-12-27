@@ -41,6 +41,10 @@ git clone https://github.com/zhaolin191544/Archlinux.git ~/Archlinux
 
 它只复制脚本里列出的文件；发现像密码、密钥或邮箱的内容会停下，不上传。
 
+## 壁纸
+
+`~/Pictures/Wallpapers/轮换` 里的图片每 30–90 分钟随机换一张，Super+Shift+W 立即换。往里面放图就会加入轮换。`backup.py` 不会自动上传新放的图；想公开备份的，自己复制到 `assets/wallpapers`。[图片来源](assets/wallpapers/README.md)
+
 ## 没有放进来的东西
 
 这个仓库是公开的，下面这些要自己另外保存或重新登录：
@@ -48,7 +52,7 @@ git clone https://github.com/zhaolin191544/Archlinux.git ~/Archlinux
 - Clash 的订阅和代理设置
 - 浏览器、微信、Telegram、Spotify、Obsidian 等软件的账号和数据
 - SSH、GPG 和各种 API 密钥
-- 壁纸和 fastfetch 里的照片（仓库里用一张渐变图代替壁纸）
+- fastfetch 里的照片，以及 `assets/wallpapers` 以外的壁纸
 - 输入法记住的个人词汇
 - 文档、代码等个人文件
 

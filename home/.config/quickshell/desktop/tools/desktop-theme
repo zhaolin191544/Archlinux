@@ -3,14 +3,17 @@
 
 Usage: desktop-theme dark|light|toggle|status
        desktop-theme wallpaper PATH
+       desktop-theme shuffle          another picture from ~/Pictures/Wallpapers/轮换
 
 Greys and the accent are fixed; matugen writes them into its templates. The
-terminal and bennu keep the wallpaper tint their glass was tuned for.
+terminal and bennu keep the tint of the last wallpaper chosen by hand; shuffle
+changes nothing but the picture.
 """
-import json, os, pathlib, re, subprocess, sys
+import json, os, pathlib, random, re, subprocess, sys
 
 HOME = pathlib.Path.home()
 MATUGEN = HOME / ".config/matugen"
+SHUFFLE = HOME / "Pictures/Wallpapers/轮换"
 STATE = HOME / ".local/state/desktop-theme/state.json"
 # name: (dark, light)
 COLOURS = {
@@ -55,16 +58,38 @@ def edit(path, changes):
         path.write_text(text)
 
 
-def apply(mode, wallpaper):
+def save(mode, wallpaper, tint):
+    state = {"mode": mode, "wallpaper": wallpaper}
+    if tint != wallpaper:
+        state["tint"] = tint
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    new = STATE.with_suffix(".new")
+    new.write_text(json.dumps(state, ensure_ascii=False) + "\n")
+    new.replace(STATE)
+
+
+def shuffle(state):
+    pictures = [str(p) for p in SHUFFLE.glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+    others = [p for p in pictures if p != state["wallpaper"]]
+    if not others:
+        sys.exit(f"{SHUFFLE} 里没有别的图片")
+    picture = random.choice(others)
+    subprocess.run(["awww", "img", picture, "--transition-type", "fade", "--transition-duration", "2",
+                    "--transition-fps", "60"], check=True)
+    save(state["mode"], picture, state.get("tint", state["wallpaper"]))
+
+
+def apply(mode, wallpaper, tint=None):
     if not pathlib.Path(wallpaper).is_file():
         sys.exit(f"找不到壁纸：{wallpaper}")
     dark = mode == "dark"
     colours = {name: {"default": {"color": d if dark else l}, "dark": {"color": d}, "light": {"color": l}}
                for name, (d, l) in COLOURS.items()}
-    base = ["matugen", "image", wallpaper, "--prefer", "saturation"]
-    subprocess.run([*base, "-m", mode, "-c", str(MATUGEN / "config.toml"),
+    if not tint or not pathlib.Path(tint).is_file():
+        tint = wallpaper
+    subprocess.run(["matugen", "image", wallpaper, "--prefer", "saturation", "-m", mode, "-c", str(MATUGEN / "config.toml"),
                     "--import-json-string", json.dumps({"colors": colours})], check=True)
-    subprocess.run([*base, "-m", "dark", "-c", str(MATUGEN / "config-glass.toml")], check=True)
+    subprocess.run(["matugen", "image", tint, "--prefer", "saturation", "-m", "dark", "-c", str(MATUGEN / "config-glass.toml")], check=True)
 
     gtk = "adw-gtk3-dark" if dark else "adw-gtk3"
     icons = "WhiteSur-dark" if dark else "WhiteSur-light"
@@ -77,10 +102,7 @@ def apply(mode, wallpaper):
     for version in "56":
         edit(f".config/qt{version}ct/qt{version}ct.conf", {"icon_theme": icons})
 
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    new = STATE.with_suffix(".new")
-    new.write_text(json.dumps({"mode": mode, "wallpaper": wallpaper}, ensure_ascii=False) + "\n")
-    new.replace(STATE)
+    save(mode, wallpaper, tint)
 
 
 def main(args):
@@ -89,11 +111,13 @@ def main(args):
         case ["status"]:
             print(json.dumps(state, ensure_ascii=False))
         case ["dark" | "light" as mode]:
-            apply(mode, state["wallpaper"])
+            apply(mode, state["wallpaper"], state.get("tint"))
         case ["toggle"]:
-            apply("light" if state["mode"] == "dark" else "dark", state["wallpaper"])
+            apply("light" if state["mode"] == "dark" else "dark", state["wallpaper"], state.get("tint"))
         case ["wallpaper", path]:
             apply(state["mode"], os.path.abspath(path))
+        case ["shuffle"]:
+            shuffle(state)
         case _:
             sys.exit(__doc__)
 
@@ -101,4 +125,4 @@ def main(args):
 try:
     main(sys.argv[1:])
 except subprocess.CalledProcessError as error:
-    sys.exit(f"{error.cmd[0]} 失败，深浅色设置没有保存")
+    sys.exit(f"{error.cmd[0]} 失败，设置没有保存")

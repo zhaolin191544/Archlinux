@@ -157,6 +157,7 @@ def main():
         git("reset", "-q")
         parts = [["bennu/" + p.name] for p in sorted((REPO / "bennu").glob("*.zst.*"))]
         parts += [["niri-glass/" + p.name] for p in sorted((REPO / "niri-glass").glob("*.zst.*"))]
+        parts += [["assets/wallpapers/" + p.name] for p in sorted((REPO / "assets/wallpapers").glob("*.jpg"))]
         for paths in [*parts, ["-A"]]:  # the settings last, when all parts are there
             git("add", *paths)
             if git("diff", "--cached", "--name-only"):

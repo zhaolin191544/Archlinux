@@ -95,10 +95,11 @@ home() {
     local desktop=$HOME/.config/quickshell/desktop units=$HOME/.config/systemd/user
     put_link "$desktop/editors/nvim" "$HOME/.config/nvim"
     put_link "$desktop/niri/traffic-lights.kdl" "$HOME/.config/niri/traffic-lights.kdl"
-    for file in desktop-lock desktop-shell desktop-shell-fallback; do
-        put_link "$desktop/systemd/$file.service" "$units/$file.service"
+    for file in desktop-lock.service desktop-shell.service desktop-shell-fallback.service wallpaper-shuffle.service wallpaper-shuffle.timer; do
+        put_link "$desktop/systemd/$file" "$units/$file"
     done
     put_link "$desktop/systemd/desktop-shell.service" "$units/graphical-session.target.wants/desktop-shell.service"
+    put_link "$desktop/systemd/wallpaper-shuffle.timer" "$units/graphical-session.target.wants/wallpaper-shuffle.timer"
     [ -e "$HOME/.local/bin/nvim" ] || put_link /usr/bin/nvim "$HOME/.local/bin/nvim"
     (. "$HOME/.config/user-dirs.dirs" && for name in ${!XDG_*}; do case $name in *_DIR) mkdir -p "${!name}" ;; esac; done)
     [ ! -d "$backup" ] || echo "    原来的文件保存在 $backup"
@@ -184,18 +185,19 @@ desktop() {
     say "应用主题"
     local tools=$HOME/.config/quickshell/desktop dir
     dconf load /org/gnome/desktop/ <system/desktop.dconf || problem "桌面字体和主题设置没有写入"
+    mkdir -p "$HOME/Pictures/Wallpapers/轮换"
+    cp -n assets/wallpapers/*.jpg "$HOME/Pictures/Wallpapers/轮换/"
+    local first=$HOME/Pictures/Wallpapers/轮换/丁香花枝.jpg
     [ -e "$HOME/.local/state/desktop-theme/state.json" ] || {
-        [ -e "$HOME/.local/share/backgrounds/default.jpg" ] ||
-            install -Dm644 assets/wallpaper.jpg "$HOME/.local/share/backgrounds/default.jpg"
         mkdir -p "$HOME/.local/state/desktop-theme"
-        printf '{"mode": "dark", "wallpaper": "%s"}\n' "$HOME/.local/share/backgrounds/default.jpg" >"$HOME/.local/state/desktop-theme/state.json"
+        printf '{"mode": "dark", "wallpaper": "%s"}\n' "$first" >"$HOME/.local/state/desktop-theme/state.json"
         # awww needs a running desktop, so the first login sets the wallpaper.
         mkdir -p "$HOME/.config/autostart"
         cat >"$HOME/.config/autostart/first-wallpaper.desktop" <<END
 [Desktop Entry]
 Type=Application
 Name=First wallpaper
-Exec=sh -c "sleep 3; awww img '$HOME/.local/share/backgrounds/default.jpg' && rm '$HOME/.config/autostart/first-wallpaper.desktop'"
+Exec=sh -c "sleep 3; awww img '$first' && rm '$HOME/.config/autostart/first-wallpaper.desktop'"
 END
     }
     if command -v code >/dev/null; then

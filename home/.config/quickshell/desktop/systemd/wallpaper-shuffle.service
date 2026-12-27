@@ -1,0 +1,6 @@
+[Unit]
+Description=Show another wallpaper
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/quickshell/desktop/tools/desktop-theme shuffle

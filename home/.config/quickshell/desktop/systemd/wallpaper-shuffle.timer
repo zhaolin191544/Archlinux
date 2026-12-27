@@ -1,0 +1,12 @@
+[Unit]
+Description=Another wallpaper every 30 to 90 minutes
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=30min
+OnUnitActiveSec=30min
+RandomizedDelaySec=60min
+AccuracySec=1min
+
+[Install]
+WantedBy=graphical-session.target

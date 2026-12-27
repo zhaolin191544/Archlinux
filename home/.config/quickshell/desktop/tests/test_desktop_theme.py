@@ -68,6 +68,38 @@ class DesktopTheme(unittest.TestCase):
         self.assertEqual(self.state(), {"mode": "light", "wallpaper": str(self.wall)})
         self.assertEqual(self.calls("matugen"), [])
 
+    def test_shuffle_changes_only_the_picture(self):
+        folder = self.home / "Pictures/Wallpapers/轮换"
+        folder.mkdir(parents=True)
+        for name in ("a 1.jpg", "b.PNG", "notes.txt"):
+            (folder / name).touch()
+        self.fake("awww", f'import json,sys\nopen({str(self.log)!r},"a").write(json.dumps(sys.argv)+"\\n")')
+        self.run_tool("wallpaper", str(self.wall))
+        seen = []
+        for _ in range(4):
+            self.assertEqual(self.run_tool("shuffle").returncode, 0)
+            seen.append(self.state()["wallpaper"])
+        self.assertEqual(set(seen), {str(folder / "a 1.jpg"), str(folder / "b.PNG")})
+        self.assertTrue(all(a != b for a, b in zip(seen, seen[1:])))
+        self.assertEqual([c[1] for c in self.calls("awww") if c[0] == "img"], seen)
+        self.assertEqual(len(self.calls("matugen")), 2)  # both from "wallpaper"
+        # The terminal keeps its tint when the mode changes later on.
+        self.run_tool("light")
+        main, glass = self.calls("matugen")[2:]
+        self.assertEqual((main[1], glass[1]), (seen[-1], str(self.wall)))
+        self.wall.unlink()
+        self.run_tool("dark")
+        self.assertEqual(self.calls("matugen")[-1][1], seen[-1])
+
+    def test_shuffle_without_pictures_or_awww(self):
+        self.assertNotEqual(self.run_tool("shuffle").returncode, 0)
+        folder = self.home / "Pictures/Wallpapers/轮换"
+        folder.mkdir(parents=True)
+        (folder / "a.jpg").touch()
+        self.fake("awww", "import sys\nsys.exit(1)")
+        self.assertNotEqual(self.run_tool("shuffle").returncode, 0)
+        self.assertNotIn("a.jpg", self.state()["wallpaper"])
+
     def test_matugen_failure_keeps_state(self):
         self.assertNotEqual(self.run_tool("light", FAIL_matugen="1").returncode, 0)
         self.assertEqual(self.state()["mode"], "dark")

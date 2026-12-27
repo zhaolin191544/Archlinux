@@ -46,7 +46,8 @@ binds {
     // spawn-sh has no TTY, so it errors out ("a terminal was not detected")
     // and the wallpaper silently never changes. saturation = pick the most
     // vivid candidate, which is what suits a Material You accent.
-    Mod+Q hotkey-overlay-title="Wallpaper picker" { spawn-sh "~/.config/niri/wppicker ~/Pictures/Wallpapers | xargs -r -d '\\n' ~/.config/quickshell/desktop/tools/desktop-theme wallpaper"; }
+    Mod+Q hotkey-overlay-title="Wallpaper picker" { spawn-sh "~/.config/niri/wppicker ~/Pictures/Wallpapers/轮换 ~/Pictures/Wallpapers | xargs -r -d '\\n' ~/.config/quickshell/desktop/tools/desktop-theme wallpaper"; }
+    Mod+Shift+W hotkey-overlay-title="换下一张壁纸" { spawn "systemctl" "--user" "start" "wallpaper-shuffle.service"; }
     Mod+B hotkey-overlay-title="Clipboard history" { spawn-sh "qs ipc -p ~/.config/quickshell/desktop/shell call shell toggle clipboard || cliphist list | fuzzel --dmenu --with-nth 2 | cliphist decode | wl-copy"; }
     Mod+Shift+B hotkey-overlay-title="Remove clipboard entry" { spawn-sh "cliphist list | fuzzel --dmenu --with-nth 2 | cliphist delete"; }
 
