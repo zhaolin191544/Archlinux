@@ -1,0 +1,184 @@
+/* vim: set filetype=less : */
+/* macOS dock — frosted plate, squircle icons, running dots, hover lift. */
+@import "colors.css";
+
+* {
+  font-family: "Maple Mono NF CN", "Maple Mono NF CN", "JetBrainsMono Nerd Font", "Noto Sans CJK SC";
+  font-size: 16px;
+  text-shadow: none;
+  box-shadow: none;
+  min-height: 0;
+  border: none;
+}
+
+window#waybar {
+  background-color: alpha(@surface, 0.38);
+  border: 1px solid alpha(@outline, 0.32);
+  border-radius: 22px;
+  color: @on_surface;
+}
+
+#custom-launcher,
+#custom-pin-chrome,
+#custom-pin-brave,
+#custom-pin-telegram,
+#custom-pin-wechat,
+#custom-pin-terminal,
+#custom-pin-zed,
+#custom-pin-obsidian,
+#custom-pin-typora,
+#custom-pin-spotify,
+#custom-pin-vscode,
+#custom-pin-settings,
+#custom-pin-screenshot,
+#custom-pin-tailscale,
+#custom-pin-files {
+  color: transparent;
+  background-size: 50px 50px;
+  background-repeat: no-repeat;
+  background-position: center 6px;
+  min-width: 54px;
+  min-height: 62px;
+  margin: 4px 1px 2px 1px;
+  padding: 0;
+  transition: margin 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+              background-size 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+#custom-launcher {
+  margin-left: 10px;
+  background-image: url("@HOME@/.config/waybar/icons/dock/launcher.png");
+}
+#custom-pin-files    { background-image: url("@HOME@/.config/waybar/icons/dock/files.png"); }
+#custom-pin-chrome   { background-image: url("@HOME@/.config/waybar/icons/dock/chrome.png"); }
+#custom-pin-brave    { background-image: url("@HOME@/.config/waybar/icons/dock/brave.png"); }
+#custom-pin-telegram { background-image: url("@HOME@/.config/waybar/icons/dock/telegram.png"); }
+#custom-pin-wechat   { background-image: url("@HOME@/.config/waybar/icons/dock/wechat.png"); }
+#custom-pin-terminal { background-image: url("@HOME@/.config/waybar/icons/dock/terminal.png"); }
+#custom-pin-zed      { background-image: url("@HOME@/.config/waybar/icons/dock/zed.png"); }
+#custom-pin-obsidian { background-image: url("@HOME@/.config/waybar/icons/dock/obsidian.png"); }
+#custom-pin-typora   { background-image: url("@HOME@/.config/waybar/icons/dock/typora.png"); }
+#custom-pin-spotify  { background-image: url("@HOME@/.config/waybar/icons/dock/spotify.png"); }
+#custom-pin-vscode   { background-image: url("@HOME@/.config/waybar/icons/dock/vscode.png"); }
+#custom-pin-settings { background-image: url("@HOME@/.config/waybar/icons/dock/settings.png"); }
+#custom-pin-screenshot { background-image: url("@HOME@/.config/waybar/icons/dock/screenshot.png"); }
+#custom-pin-tailscale { background-image: url("@HOME@/.config/waybar/icons/dock/tailscale.png"); }
+
+#custom-launcher:hover,
+#custom-pin-chrome:hover,
+#custom-pin-brave:hover,
+#custom-pin-telegram:hover,
+#custom-pin-wechat:hover,
+#custom-pin-terminal:hover,
+#custom-pin-zed:hover,
+#custom-pin-obsidian:hover,
+#custom-pin-typora:hover,
+#custom-pin-spotify:hover,
+#custom-pin-vscode:hover,
+#custom-pin-settings:hover,
+#custom-pin-screenshot:hover,
+#custom-pin-tailscale:hover,
+#custom-pin-files:hover {
+  margin-top: 0px;
+  margin-bottom: 6px;
+  background-size: 56px 56px;
+  background-position: center 2px;
+}
+
+/* Running-app indicator — the macOS dock dot. */
+#custom-pin-files.running,
+#custom-pin-chrome.running,
+#custom-pin-brave.running,
+#custom-pin-telegram.running,
+#custom-pin-wechat.running,
+#custom-pin-terminal.running,
+#custom-pin-zed.running,
+#custom-pin-obsidian.running,
+#custom-pin-typora.running,
+#custom-pin-spotify.running,
+#custom-pin-vscode.running,
+#custom-pin-settings.running,
+#custom-pin-tailscale.running {
+  background-size: 50px 50px, 8px 8px;
+  background-position: center 6px, center 56px;
+  background-repeat: no-repeat;
+}
+
+#custom-pin-files.running    { background-image: url("@HOME@/.config/waybar/icons/dock/files.png"),    radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-chrome.running   { background-image: url("@HOME@/.config/waybar/icons/dock/chrome.png"),   radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-brave.running    { background-image: url("@HOME@/.config/waybar/icons/dock/brave.png"),    radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-telegram.running { background-image: url("@HOME@/.config/waybar/icons/dock/telegram.png"), radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-wechat.running   { background-image: url("@HOME@/.config/waybar/icons/dock/wechat.png"),   radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-terminal.running { background-image: url("@HOME@/.config/waybar/icons/dock/terminal.png"), radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-zed.running      { background-image: url("@HOME@/.config/waybar/icons/dock/zed.png"),      radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-obsidian.running { background-image: url("@HOME@/.config/waybar/icons/dock/obsidian.png"), radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-typora.running   { background-image: url("@HOME@/.config/waybar/icons/dock/typora.png"),   radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-spotify.running  { background-image: url("@HOME@/.config/waybar/icons/dock/spotify.png"),  radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-vscode.running   { background-image: url("@HOME@/.config/waybar/icons/dock/vscode.png"),   radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-settings.running { background-image: url("@HOME@/.config/waybar/icons/dock/settings.png"), radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+#custom-pin-tailscale.running { background-image: url("@HOME@/.config/waybar/icons/dock/tailscale.png"), radial-gradient(circle, #ffffff 2.1px, transparent 2.6px); }
+
+#custom-pin-files.running:hover,
+#custom-pin-chrome.running:hover,
+#custom-pin-brave.running:hover,
+#custom-pin-telegram.running:hover,
+#custom-pin-wechat.running:hover,
+#custom-pin-terminal.running:hover,
+#custom-pin-zed.running:hover,
+#custom-pin-obsidian.running:hover,
+#custom-pin-typora.running:hover,
+#custom-pin-spotify.running:hover,
+#custom-pin-vscode.running:hover,
+#custom-pin-tailscale.running:hover,
+#custom-pin-settings.running:hover {
+  background-size: 56px 56px, 8px 8px;
+  background-position: center 2px, center 56px;
+}
+
+/* macOS dock divider — short vertical hairline. */
+#custom-sep {
+  min-width: 1px;
+  margin: 16px 10px;
+  padding: 0;
+  background-color: alpha(@on_surface, 0.28);
+  color: transparent;
+  font-size: 1px;
+}
+
+#taskbar {
+  padding: 0px 10px 0px 0px;
+}
+
+#taskbar button {
+  margin: 6px 2px 8px 2px;
+  padding: 0px 4px;
+  border-radius: 12px;
+  background-color: transparent;
+  background-image: radial-gradient(circle, alpha(@on_surface, 0.9) 1.7px, transparent 2.2px);
+  background-size: 7px 7px;
+  background-position: center 54px;
+  background-repeat: no-repeat;
+  transition: background-color 0.16s ease;
+}
+
+#taskbar button:hover {
+  background-color: alpha(@on_surface, 0.10);
+}
+
+#taskbar button.active {
+  background-color: alpha(@on_surface, 0.14);
+}
+
+#taskbar button.minimized { opacity: 0.55; }
+
+tooltip {
+  background-color: alpha(@surface_container, 0.94);
+  border: 1px solid alpha(@outline, 0.28);
+  border-radius: 8px;
+}
+
+tooltip label {
+  color: @on_surface;
+  padding: 3px 6px;
+  font-size: 12px;
+}

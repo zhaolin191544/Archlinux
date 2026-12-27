@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""glass-memo — liquid glass 备忘录/看板小组件 (niri layer-shell).
+
+- 三列看板：待办 / 进行中 / 完成，数据存 ~/.local/share/glass-memo/todos.json
+- 单实例：再次运行同一命令 = 呼出/收起（niri 的 Mod+N 绑定就是干这个的）
+- 收起 = 销毁窗口但进程驻留（gtk4-layer-shell 的表面 unmap 后无法重新映射，
+  所以每次呼出都重建窗口 —— 走首次映射路径，稳定可靠，重建开销毫秒级）
+- 玻璃效果来自合成器：窗口背景是半透明色，niri 的 layer-rule
+  (match namespace="^glass-memo$") 在后面补上 blur + liquid-glass
+- 配色跟随 matugen：读 waybar 的 colors.css（换壁纸自动重新生成 + FileMonitor
+  监听），主题色只做点缀；正文一律纯白 —— 和 kitty 强制白色前景同一策略，
+  保证亮壁纸下的可读性
+
+环境变量 GLASS_MEMO_HIDDEN=1 → 启动时驻留但不建窗口（用于开机自启）。
+"""
+
+import ctypes
+import json
+import os
+import re
+import sys
+
+# gtk4-layer-shell 必须在 libwayland 之前进链接器，否则 init 无效 —— 官方钦定的
+# Python 加载方式就是先 RTLD_GLOBAL 预载。
+ctypes.CDLL("libgtk4-layer-shell.so.0", mode=os.RTLD_LAZY | os.RTLD_GLOBAL)
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Gtk4LayerShell as LayerShell  # noqa: E402
+
+DATA_DIR = os.path.expanduser("~/.local/share/glass-memo")
+DATA_FILE = os.path.join(DATA_DIR, "todos.json")
+MATUGEN_CSS = os.path.expanduser("~/.config/waybar/colors.css")
+
+COLUMNS = [("todo", "待办"), ("doing", "进行中"), ("done", "完成")]
+
+# matugen 没跑过时的兜底色（当前壁纸的暖棕 Material 色）
+FALLBACK = {
+    "background": "#1a120e",
+    "on_surface_variant": "#d7c2b9",
+    "primary": "#ffb68c",
+    "error": "#ffb4ab",
+}
+
+
+def load_palette():
+    pal = dict(FALLBACK)
+    try:
+        with open(MATUGEN_CSS) as f:
+            for m in re.finditer(r"@define-color\s+(\w+)\s+(#[0-9a-fA-F]{6})", f.read()):
+                pal[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return pal
+
+
+def rgba(hexcolor, alpha):
+    r, g, b = (int(hexcolor[i : i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+def build_css(p):
+    # 对比度策略同 kitty：主题色只用来做点缀（强调色/边框），正文一律纯白，
+    # 卡片再垫一层深色底 —— 亮壁纸下文字依然清晰。
+    fg = "#ffffff"
+    accent = p["primary"]
+    return f"""
+    window {{ background: transparent; }}
+    .glass-root {{
+        background: {rgba(p['background'], 0.55)};
+        border-radius: 20px;
+        border: 1px solid {rgba(fg, 0.28)};
+        padding: 16px;
+    }}
+    .title {{ color: {fg}; font-size: 17px; font-weight: 700; }}
+    .subtitle {{ color: {rgba(fg, 0.70)}; font-size: 11px; }}
+    entry.add {{
+        background: rgba(0,0,0,0.30);
+        color: {fg};
+        caret-color: {accent};
+        border: 1px solid {rgba(fg, 0.25)};
+        border-radius: 12px;
+        padding: 8px 12px;
+        font-size: 13px;
+    }}
+    entry.add:focus {{ border-color: {rgba(accent, 0.85)}; }}
+    .col-header {{ color: {fg}; font-size: 12px; font-weight: 700; }}
+    .count {{
+        color: {fg};
+        background: {rgba(fg, 0.18)};
+        border-radius: 8px;
+        padding: 1px 7px;
+        font-size: 10px;
+    }}
+    .dot-todo  {{ color: {accent}; }}
+    .dot-doing {{ color: {p['on_surface_variant']}; }}
+    .dot-done  {{ color: {rgba(fg, 0.55)}; }}
+    .card {{
+        background: rgba(0,0,0,0.28);
+        border: 1px solid {rgba(fg, 0.16)};
+        border-radius: 14px;
+        padding: 8px 6px 8px 12px;
+    }}
+    .card:hover {{ background: rgba(0,0,0,0.40); }}
+    .card label.item {{ color: {fg}; font-size: 13px; font-weight: 500; }}
+    .card.done label.item {{
+        color: {rgba(fg, 0.55)};
+        font-weight: 400;
+        text-decoration: line-through;
+    }}
+    .card button, button.ghost {{
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        color: {rgba(fg, 0.70)};
+        min-width: 22px; min-height: 22px;
+        padding: 0 4px;
+        border-radius: 8px;
+        font-size: 13px;
+    }}
+    .card button:hover, button.ghost:hover {{
+        background: {rgba(fg, 0.20)};
+        color: {fg};
+    }}
+    .card button.del:hover {{ color: {p['error']}; }}
+    .empty {{ color: {rgba(fg, 0.50)}; font-size: 12px; font-style: italic; }}
+    scrollbar {{ opacity: 0; }}
+    """
+
+
+class GlassMemo(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="dev.lovewei.GlassMemo")
+        self.win = None
+        self.board = None
+        self.started = False
+        self.provider = Gtk.CssProvider()
+        self.data = {"todo": [], "doing": [], "done": []}
+
+    # ── 数据 ──────────────────────────────────────────────────────────────
+    def load(self):
+        try:
+            with open(DATA_FILE) as f:
+                raw = json.load(f)
+            for key, _ in COLUMNS:
+                self.data[key] = [str(x) for x in raw.get(key, [])]
+        except (OSError, ValueError):
+            pass
+
+    def save(self):
+        os.makedirs(DATA_DIR, exist_ok=True)
+        tmp = DATA_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, DATA_FILE)
+
+    # ── 主题 ──────────────────────────────────────────────────────────────
+    def apply_theme(self):
+        self.provider.load_from_string(build_css(load_palette()))
+
+    def watch_theme(self):
+        gfile = Gio.File.new_for_path(MATUGEN_CSS)
+        self.monitor = gfile.monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self.monitor.connect("changed", lambda *a: self.apply_theme())
+
+    # ── 生命周期 ──────────────────────────────────────────────────────────
+    def do_activate(self):
+        if not self.started:
+            self.started = True
+            self.hold()  # 无窗口时进程也驻留
+            self.load()
+            self.apply_theme()
+            self.watch_theme()
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(),
+                self.provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+            # SIGUSR1 也能切换（备用通道）
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 10, lambda: (self.toggle(), True)[1])
+            if os.environ.get("GLASS_MEMO_HIDDEN") == "1":
+                return  # 开机自启：先不建窗口，等 Mod+N
+        self.toggle()
+
+    def toggle(self):
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
+            self.board = None
+        else:
+            self.build_window()
+            self.win.present()
+
+    # ── UI ────────────────────────────────────────────────────────────────
+    def build_window(self):
+        win = Gtk.ApplicationWindow(application=self, default_width=350)
+        self.win = win
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "glass-memo")
+        LayerShell.set_layer(win, LayerShell.Layer.TOP)
+        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.RIGHT, LayerShell.Edge.BOTTOM):
+            LayerShell.set_anchor(win, edge, True)
+            LayerShell.set_margin(win, edge, 14)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.ON_DEMAND)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.add_css_class("glass-root")
+        win.set_child(root)
+
+        # 标题栏
+        header = Gtk.Box(spacing=8)
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        title = Gtk.Label(label="备忘录", xalign=0)
+        title.add_css_class("title")
+        sub = Gtk.Label(label="Mod+N 或 Esc 收起 · 数据自动保存", xalign=0)
+        sub.add_css_class("subtitle")
+        tbox.append(title)
+        tbox.append(sub)
+        header.append(tbox)
+        header.append(Gtk.Box(hexpand=True))
+        close = Gtk.Button(label="✕")
+        close.add_css_class("ghost")
+        close.connect("clicked", lambda *_: self.toggle())
+        header.append(close)
+        root.append(header)
+
+        # 输入框
+        entry = Gtk.Entry(placeholder_text="添加待办，回车确认…")
+        entry.add_css_class("add")
+        entry.connect("activate", self.on_add)
+        root.append(entry)
+
+        # 看板列
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.board = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        scroll.set_child(self.board)
+        root.append(scroll)
+        self.rebuild()
+
+        # Esc 收起
+        key = Gtk.EventControllerKey()
+        key.connect(
+            "key-pressed",
+            lambda c, kv, kc, st: (self.toggle(), True)[1] if kv == 0xFF1B else False,
+        )
+        win.add_controller(key)
+
+    def on_add(self, entry):
+        text = entry.get_text().strip()
+        if text:
+            self.data["todo"].append(text)
+            entry.set_text("")
+            self.save()
+            self.rebuild()
+
+    def move(self, col, idx, delta):
+        keys = [k for k, _ in COLUMNS]
+        dst = keys[keys.index(col) + delta]
+        item = self.data[col].pop(idx)
+        self.data[dst].append(item)
+        self.save()
+        self.rebuild()
+
+    def delete(self, col, idx):
+        self.data[col].pop(idx)
+        self.save()
+        self.rebuild()
+
+    def clear_done(self, *_):
+        self.data["done"].clear()
+        self.save()
+        self.rebuild()
+
+    def rebuild(self):
+        if self.board is None:
+            return
+        while (child := self.board.get_first_child()) is not None:
+            self.board.remove(child)
+
+        for ci, (key, zh) in enumerate(COLUMNS):
+            sec = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            head = Gtk.Box(spacing=6)
+            dot = Gtk.Label(label="●")
+            dot.add_css_class(f"dot-{key}")
+            head.append(dot)
+            lbl = Gtk.Label(label=zh, xalign=0)
+            lbl.add_css_class("col-header")
+            head.append(lbl)
+            cnt = Gtk.Label(label=str(len(self.data[key])))
+            cnt.add_css_class("count")
+            head.append(cnt)
+            head.append(Gtk.Box(hexpand=True))
+            if key == "done" and self.data["done"]:
+                clear = Gtk.Button(label="清空")
+                clear.add_css_class("ghost")
+                clear.connect("clicked", self.clear_done)
+                head.append(clear)
+            sec.append(head)
+
+            if not self.data[key]:
+                empty = Gtk.Label(label="— 空 —", xalign=0, margin_start=18)
+                empty.add_css_class("empty")
+                sec.append(empty)
+
+            for idx, text in enumerate(self.data[key]):
+                card = Gtk.Box(spacing=2)
+                card.add_css_class("card")
+                if key == "done":
+                    card.add_css_class("done")
+                item = Gtk.Label(label=text, xalign=0, hexpand=True, wrap=True)
+                item.add_css_class("item")
+                card.append(item)
+                if ci > 0:
+                    back = Gtk.Button(label="‹", tooltip_text=f"移回{COLUMNS[ci-1][1]}")
+                    back.connect("clicked", lambda b, k=key, i=idx: self.move(k, i, -1))
+                    card.append(back)
+                if ci < len(COLUMNS) - 1:
+                    fwd = Gtk.Button(label="›", tooltip_text=f"移到{COLUMNS[ci+1][1]}")
+                    fwd.connect("clicked", lambda b, k=key, i=idx: self.move(k, i, +1))
+                    card.append(fwd)
+                rm = Gtk.Button(label="✕", tooltip_text="删除")
+                rm.add_css_class("del")
+                rm.connect("clicked", lambda b, k=key, i=idx: self.delete(k, i))
+                card.append(rm)
+                sec.append(card)
+
+            self.board.append(sec)
+
+
+if __name__ == "__main__":
+    sys.exit(GlassMemo().run(sys.argv))

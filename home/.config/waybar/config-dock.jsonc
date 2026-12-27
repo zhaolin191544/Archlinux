@@ -1,0 +1,163 @@
+// -*- mode: jsonc -*-
+// Bottom dock — macOS. Overlay layer so niri can glass it separately from
+// the full-width menu bar (waybar hardcodes namespace "waybar").
+{
+  "position": "bottom",
+  "layer": "overlay",
+  "height": 68,
+  "width": 1140,
+  "margin-bottom": 8,
+  "spacing": 0,
+
+  "modules-center": [
+    "custom/launcher",
+    "custom/pin-files",
+    "custom/pin-chrome",
+    "custom/pin-brave",
+    "custom/pin-telegram",
+    "custom/pin-wechat",
+    "custom/pin-terminal",
+    "custom/pin-zed",
+    "custom/pin-obsidian",
+    "custom/pin-typora",
+    "custom/pin-spotify",
+    "custom/pin-vscode",
+    "custom/pin-settings",
+    "custom/pin-screenshot",
+    "custom/pin-tailscale",
+    "custom/sep",
+    "wlr/taskbar"
+  ],
+
+  "custom/launcher": {
+    "format": " ",
+    "on-click": "@HOME@/.local/bin/glass-launchpad",
+    "tooltip-format": "启动台"
+  },
+
+  "custom/pin-files": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py '^bennu$'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh '^bennu$' bennu --toggle",
+    "tooltip-format": "文件"
+  },
+  "custom/pin-chrome": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'google-chrome|Google-chrome'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'google-chrome|Google-chrome' google-chrome-stable",
+    "tooltip-format": "Chrome"
+  },
+  "custom/pin-brave": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'brave'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'brave' brave",
+    "tooltip-format": "Brave"
+  },
+  "custom/pin-telegram": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py '[Tt]elegram'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh '[Tt]elegram' Telegram",
+    "tooltip-format": "Telegram"
+  },
+  "custom/pin-wechat": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'wechat|weixin'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'wechat|weixin' /opt/wechat/wechat",
+    "tooltip-format": "微信"
+  },
+  "custom/pin-terminal": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py '^kitty$'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh '^kitty$' kitty",
+    "tooltip-format": "终端"
+  },
+  "custom/pin-zed": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'zed'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'zed' zeditor",
+    "tooltip-format": "Zed"
+  },
+  "custom/pin-obsidian": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'obsidian'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'obsidian' obsidian",
+    "tooltip-format": "Obsidian"
+  },
+  "custom/pin-typora": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'typora'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'typora' typora",
+    "tooltip-format": "Typora"
+  },
+  "custom/pin-spotify": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'spotify'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'spotify' spotify",
+    "tooltip-format": "Spotify"
+  },
+  "custom/pin-vscode": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py '^(code|Code)$'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh '^(code|Code)$' code",
+    "tooltip-format": "VS Code"
+  },
+  "custom/pin-settings": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'org\\.gnome\\.Settings|gnome-control-center'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'org\\.gnome\\.Settings|gnome-control-center' env XDG_CURRENT_DESKTOP=GNOME gnome-control-center",
+    "tooltip-format": "系统设置"
+  },
+  "custom/pin-screenshot": {
+    "format": " ",
+    "on-click": "@HOME@/.local/bin/shot region",
+    "on-click-right": "@HOME@/.local/bin/shot full",
+    "tooltip-format": "截图（左键框选 · 右键全屏）"
+  },
+  "custom/pin-tailscale": {
+    "format": "{text}",
+    "exec": "@HOME@/.config/waybar/scripts/pin-state.py 'tailscale'",
+    "interval": 3,
+    "return-type": "json",
+    "on-click": "@HOME@/.config/waybar/scripts/dock-app.sh 'tailscale' @HOME@/.local/bin/tailscale-status",
+    "tooltip-format": "Tailscale"
+  },
+
+  "custom/sep": {
+    "format": " ",
+    "tooltip": false
+  },
+
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 48,
+    "icon-theme": "WhiteSur",
+    "tooltip-format": "{title}",
+    "on-click": "activate",
+    "on-click-middle": "close",
+    "markup": true
+  }
+}

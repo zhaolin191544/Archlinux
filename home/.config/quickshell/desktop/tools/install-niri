@@ -1,0 +1,22 @@
+#!/bin/sh
+# Install the niri-glass built in ~/niri. Run with sudo; works from the next
+# login on. "install-niri undo" brings the previous one back.
+set -eu
+bin=${BIN:-/usr/local/bin}/niri-glass
+new=${NEW:-$(getent passwd "${SUDO_USER:-$(id -un)}" | cut -d: -f6)/niri/target/release/niri}
+
+if [ "${1:-}" = undo ]; then
+    cp -a "$bin.old" "$bin.new"
+    mv "$bin.new" "$bin"
+    echo "已换回上一个版本，注销后重新登录生效"
+    exit
+fi
+install -m755 "$new" "$bin.new"
+if ldd "$bin.new" | grep 'not found' || ! "$bin.new" --version; then
+    rm -f "$bin.new"
+    echo "安装失败: 新版本无法运行，原来的没有动" >&2
+    exit 1
+fi
+cmp -s "$bin" "$bin.new" || cp -a "$bin" "$bin.old"
+mv "$bin.new" "$bin"
+echo "安装成功，注销后重新登录生效"

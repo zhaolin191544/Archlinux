@@ -1,0 +1,35 @@
+// Adapted for this machine.
+//
+// Do not set WLR_* / GBM_BACKEND here. Those are wlroots variables; niri
+// (smithay) ignores them. The render device is pinned in config.kdl with
+// debug { render-drm-device }, because auto-select follows enumeration
+// order and has landed on the Radeon 610M while the panel is on the 4090.
+
+environment {
+    // --- Wayland-native rendering ---------------------------------------
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    MOZ_ENABLE_WAYLAND "1"
+    QT_QPA_PLATFORM "wayland;xcb"
+    QT_QPA_PLATFORMTHEME "qt6ct"
+    QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
+    SDL_VIDEODRIVER "wayland"
+    _JAVA_AWT_WM_NONREPARENTING "1"
+
+    // --- fcitx5 ----------------------------------------------------------
+    // niri implements text-input-v3, so native Wayland GTK/Qt apps talk to
+    // fcitx5 directly — GTK_IM_MODULE is intentionally left UNSET, because
+    // forcing it breaks IME in GTK4 apps under Wayland.
+    // XMODIFIERS is what XWayland clients actually read.
+    XMODIFIERS "@im=fcitx"
+    QT_IM_MODULE "fcitx"
+    SDL_IM_MODULE "fcitx"
+    GLFW_IM_MODULE "ibus"
+
+    // --- Misc ------------------------------------------------------------
+    // DISPLAY is deliberately NOT set here. niri exports the correct value
+    // for its xwayland-satellite X socket to every spawned client, and the
+    // socket number is not stable across sessions (:0, :1, ...). Hardcoding
+    // ":0" pointed fcitx5 and all XWayland apps at a dead display when a
+    // second session picked :1.
+    NIXOS_OZONE_WL "1"
+}

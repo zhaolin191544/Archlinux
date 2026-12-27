@@ -1,0 +1,61 @@
+#!/bin/bash
+# Session picker run by tuigreet after login; needs no function keys.
+# The Linux console has no Chinese font, so the text is English.
+
+# Drop keys typed before a prompt is visible; they would answer it unseen.
+drain() {
+    [ -t 0 ] && while read -r -s -n 1 -t 0.05 _; do :; done
+}
+notice=${NIRI_LOGIN_NOTICE:-8}
+
+# With lingering, a desktop can outlive its login. Two must never run at once.
+leftover=()
+for unit in niri.service niri-glass.service; do
+    info=$(systemctl --user show -p ActiveState -p MainPID "$unit" 2>/dev/null) || continue
+    grep -qxE 'ActiveState=(active|activating|reloading|deactivating)' <<<"$info" || continue
+    pid=$(sed -n 's/^MainPID=//p' <<<"$info")
+    id=$(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | sed -n 's/^XDG_SESSION_ID=//p')
+    state=
+    [ -n "$id" ] && state=$(loginctl show-session "$id" -p State --value 2>/dev/null)
+    if [ "$state" = active ] || [ "$state" = online ]; then
+        printf '\n  The desktop is already open in another login.\n'
+        printf '  Nothing was changed. Log out there first.\n'
+        sleep "$notice"
+        exit 1
+    fi
+    leftover+=("$unit")
+done
+
+if [ "${#leftover[@]}" -gt 0 ]; then
+    drain
+    printf '\n  An old desktop from an ended login is still running.\n'
+    printf '  Closing it loses any unsaved work in it.\n\n'
+    printf '  Press c to close it, any other key to cancel: '
+    answer=
+    read -r -s -n 1 -t "${NIRI_LOGIN_CONFIRM:-60}" answer
+    echo
+    [ "$answer" = c ] || exit 1
+    echo "  Closing... (this can take up to 90 seconds)"
+    if ! systemctl --user stop "${leftover[@]}"; then
+        echo "  Could not close it. Restart the computer."
+        sleep "$notice"
+        exit 1
+    fi
+fi
+
+if command -v niri-glass-check >/dev/null && ! niri-glass-check 2>/dev/null; then
+    echo "niri-glass cannot start. Using the official niri instead."
+    sleep "${NIRI_LOGIN_TIMEOUT:-4}"
+    exec niri-session
+fi
+
+drain
+
+printf '\n  1) Niri Liquid Glass (default)\n  2) Niri (official)\n\n  Press 1 or 2: '
+key=
+read -r -s -n 1 -t "${NIRI_LOGIN_TIMEOUT:-4}" key
+echo
+if [ "$key" = 2 ]; then
+    exec niri-session
+fi
+exec niri-glass-session

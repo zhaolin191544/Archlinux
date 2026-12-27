@@ -1,0 +1,84 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+
+  // ─── WHY FASTFETCH "DIDN'T WORK" ON THIS MACHINE ────────────────────────
+  // Three separate causes, none of them a fastfetch bug:
+  //
+  //   1. fastfetch was never installed. `pacman -Qq fastfetch` -> not found.
+  //      That's the whole first-order reason.
+  //
+  //   2. The only terminal installed was alacritty, which implements NO inline
+  //      image protocol. The pretty screenshots online use the kitty graphics
+  //      protocol. Under alacritty the best fastfetch can ever do is ASCII —
+  //      so your hunch that it was "a terminal problem" was half right.
+  //      kitty is now the terminal, so images work.
+  //
+  //   3. No Nerd Font was installed (only noto/adwaita). Every key glyph below
+  //      (󰣇   󰻠 …) is in the Nerd Font private-use range and was
+  //      rendering as tofu (□). ttf-jetbrains-mono-nerd fixes that.
+  //
+  // Logo: type is "kitty-icat" — it shells out to `kitten icat`, which ships
+  // with kitty and has its own JPEG decoder.
+  //
+  // The two obvious alternatives are both broken on this machine:
+  //   "kitty-direct" — hands the path to kitty; kitty's graphics protocol only
+  //     decodes PNG, so a JPEG renders as blank space with layout reserved.
+  //   "kitty" / "chafa" — needs fastfetch to decode, which needs the ImageMagick
+  //     runtime lib. `--list-features` lists imagemagick7, but that is a
+  //     COMPILE-time feature; the library is not installed here, so fastfetch
+  //     prints "Image Magick library not found" and falls back to ASCII.
+  // Installing `imagemagick` would make "kitty" work too, if you prefer it.
+  //
+  // Sizing: width/height are CHARACTER CELLS, and a cell is ~2x taller than it
+  // is wide. So on-screen aspect = width / (2 * height). logo.jpg is 1440x1920
+  // (0.75, portrait) -> width must be 1.5 * height or the image renders
+  // squashed. 24x16 holds 0.75 and puts the logo's bottom edge level with the
+  // 16 info modules on the right.
+  "logo": {
+    "type": "kitty-icat",
+    // Lives next to this config, NOT in ~/Pictures/Wallpapers — anything in
+    // that directory shows up as a candidate in the Mod+Q wallpaper picker.
+    "source": "~/.config/fastfetch/logo.jpg",
+    "width": 24,
+    "height": 16,
+    "padding": {
+      "left": 2,
+      "right": 6
+    },
+    "preserveAspectRatio": true
+  },
+
+  "display": {
+    "separator": "  "
+  },
+
+  "modules": [
+    {
+      "type": "title",
+      "format": "{#title}~~ {user-name}@{host-name}"
+    },
+    { "type": "os", "key": "{#title}󰣇" },
+    { "type": "kernel", "key": "{#title}", "format": "{release}" },
+    { "type": "display", "key": "{#title}󰹑" },
+    { "type": "uptime", "key": "{#title}" },
+
+    { "type": "custom", "format": "{#title}~~ software" },
+    { "type": "wm", "key": "{#title}" },
+    { "type": "shell", "key": "{#title}" },
+    { "type": "terminal", "key": "{#title}" },
+    { "type": "packages", "key": "{#title}" },
+
+    { "type": "custom", "format": "{#title}~~ hardware" },
+    { "type": "cpu", "key": "{#title}󰻠" },
+    { "type": "gpu", "key": "{#title}󰤽" },
+    { "type": "memory", "key": "{#title}" },
+
+    // Adapted: upstream listed "folders": ["/", "/media/Data"]. /media/Data
+    // does not exist here — fastfetch prints an error line for a missing mount
+    // point. This machine has a single 79G root on nvme1n1p1.
+    { "type": "disk", "key": "{#title}", "folders": ["/"] },
+
+    "break",
+    { "type": "colors" }
+  ]
+}

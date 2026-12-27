@@ -1,0 +1,7 @@
+# Chipset PCIe ports were runtime-suspended to D3 with PME still armed.
+ACTION=="add|change", SUBSYSTEM=="pci", DRIVER=="pcieport", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
+ACTION=="add|change", SUBSYSTEM=="pci", DRIVER=="pcieport", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="add|change", SUBSYSTEM=="usb", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
+ACTION=="add|change", SUBSYSTEM=="pci", DRIVER=="xhci_hcd", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
+ACTION=="add|change", SUBSYSTEM=="pci", DRIVER=="thunderbolt", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
+ACTION=="add|change", SUBSYSTEM=="pci", ATTR{vendor}=="0x1b21", ATTR{device}=="0x2425", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"

@@ -1,0 +1,39 @@
+#!/usr/bin/sh
+
+DEFAULT='{"audio": true, "framerate": 30, "audiodevice": ""}'
+FILE=$HOME/.local/share/recsettings.json
+BASEFUZ="fuzzel --dmenu -p 📷"
+
+if [ ! -f $FILE ]; then
+    echo $DEFAULT > $FILE
+fi
+
+OPTIONS=$(cat << EOF
+Audio: $(jq .audio $FILE)
+Audio device: $(jq .audiodevice $FILE)
+Framerate: $(jq .framerate $FILE)
+EOF
+)
+
+SELECTION=$(echo "$OPTIONS" | \
+    $BASEFUZ -l 3 --placeholder "Record settings")
+
+case $SELECTION in
+"Audio:"*)
+    jq -c '.audio |= not' $FILE > $FILE.tmp && mv $FILE.tmp $FILE
+;;
+"Audio device"*)
+    # Use a wider menu for audio device selection to accommodate long device names
+    device=$(pactl list sources | awk '/Name:/ {print $NF}' | \
+        $BASEFUZ -w 80 --placeholder "Select audio device...")
+    if [ -n "$device" ]; then
+        jq -c --arg ad "$device" '.audiodevice = $ad' $FILE > $FILE.tmp && mv $FILE.tmp $FILE
+    fi
+;;
+"Framerate"*)
+    framerate=$($BASEFUZ -l 0 --placeholder "Enter framerate...")
+    if [ -n "$framerate" ] && [[ "$framerate" =~ ^[0-9]+$ ]]; then
+        echo $(jq -c --argjson fr "$framerate" '.framerate = $fr' $FILE) > $FILE
+    fi
+;;
+esac

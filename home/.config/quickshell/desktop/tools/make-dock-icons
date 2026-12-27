@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Builds the Dock icons: vendor artwork or own drawings, all in one squircle.
+
+Usage: make-dock-icons ARTWORK_DIR OUTPUT_DIR
+"""
+import base64, math, pathlib, subprocess, sys
+
+art, out = map(pathlib.Path, sys.argv[1:3])
+C, R = 512, 440  # tile centre and half size on a 1024 canvas
+
+
+def squircle(r=R, n=5.0):
+    pts = []
+    for i in range(180):
+        a = 2 * math.pi * i / 180
+        c, s = math.cos(a), math.sin(a)
+        pts.append(f"{C + r * math.copysign(abs(c) ** (2 / n), c):.1f},{C + r * math.copysign(abs(s) ** (2 / n), s):.1f}")
+    return "M" + "L".join(pts) + "Z"
+
+
+def grad(i, a, b):
+    return (f'<linearGradient id="{i}" x1="0" y1="0" x2="0" y2="1">'
+            f'<stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>')
+
+
+def picture(name, scale):
+    """scale 1 fills the tile; 1024/824 removes the margin of macOS artwork."""
+    s = 2 * R * scale
+    data = base64.b64encode((art / f"{name}.png").read_bytes()).decode()
+    return f'<image x="{C - s / 2}" y="{C - s / 2}" width="{s}" height="{s}" xlink:href="data:image/png;base64,{data}"/>'
+
+
+def fill(a, b):
+    return f'<defs>{grad("bg", a, b)}</defs><rect width="1024" height="1024" fill="url(#bg)"/>'
+
+
+def gear(teeth, r1, r2, colour):
+    pts = []
+    for i in range(teeth):
+        for f, r in ((-.27, r1), (-.17, r2), (.17, r2), (.27, r1)):
+            a = 2 * math.pi * (i + f) / teeth
+            pts.append(f"{C + r * math.cos(a):.1f},{C + r * math.sin(a):.1f}")
+    return f'<polygon points="{" ".join(pts)}" fill="{colour}" stroke="{colour}" stroke-width="10" stroke-linejoin="round"/>'
+
+
+def launcher():
+    colours = ["#ff5f57", "#ff9f0a", "#ffd60a", "#30d158", "#40c8e0", "#0a84ff", "#5e5ce6", "#bf5af2", "#ff375f"]
+    o = fill("#ffffff", "#e6e8ee")
+    for i, c in enumerate(colours):
+        x, y = 236 + i % 3 * 200, 236 + i // 3 * 200
+        o += f'<rect x="{x}" y="{y}" width="152" height="152" rx="44" fill="{c}"/>'
+    return o
+
+
+def finder():
+    return (f'<defs>{grad("l", "#3fc3ff", "#0a78f5")}{grad("r", "#ffffff", "#d5e6fb")}</defs>'
+            '<rect width="1024" height="1024" fill="url(#r)"/>'
+            '<path d="M0 0H560C500 180 462 350 452 548H556C560 720 578 880 616 1024H0Z" fill="url(#l)"/>'
+            '<g stroke="#12314f" stroke-width="34" stroke-linecap="round" fill="none">'
+            '<path d="M322 344V420M706 344V420"/><path d="M262 640C400 768 628 768 766 640"/></g>')
+
+
+def terminal():
+    return (fill("#3a3a3e", "#0c0c0e") +
+            '<g fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M268 330L432 462L268 594"/><path d="M500 610H704"/></g>')
+
+
+def settings():
+    return (fill("#e9eaee", "#a3a6ae") + gear(24, 316, 352, "#4b4d54") +
+            f'<circle cx="{C}" cy="{C}" r="262" fill="#d9dbe0"/>' + gear(16, 208, 236, "#4b4d54") +
+            f'<circle cx="{C}" cy="{C}" r="150" fill="#d9dbe0"/>' +
+            "".join(f'<rect x="{C - 25}" y="{C - 270}" width="50" height="226" rx="20" fill="#4b4d54" transform="rotate({a} {C} {C})"/>' for a in (0, 120, 240)) +
+            f'<circle cx="{C}" cy="{C}" r="66" fill="#4b4d54"/><circle cx="{C}" cy="{C}" r="28" fill="#d9dbe0"/>')
+
+
+def screenshot():
+    corner = '<path d="M250 380V318Q250 250 318 250H380" fill="none" stroke="#fff" stroke-width="46" stroke-linecap="round"/>'
+    return (fill("#8f7bff", "#4a3fe0") +
+            "".join(f'<g transform="rotate({a} {C} {C})">{corner}</g>' for a in (0, 90, 180, 270)) +
+            '<path d="M424 430L452 390Q460 378 474 378H550Q564 378 572 390L600 430H650Q690 430 690 470V604Q690 644 650 644H374Q334 644 334 604V470Q334 430 374 430Z" fill="#fff"/>'
+            '<circle cx="512" cy="534" r="72" fill="#5a4be8"/><circle cx="512" cy="534" r="40" fill="#fff"/>')
+
+
+def typora():
+    return (fill("#ffffff", "#e9e9ec") +
+            '<path d="M262 268H762V404H716Q706 330 640 330H566V676Q566 716 640 720V760H384V720Q458 716 458 676V330H384Q318 330 308 404H262Z" fill="#1d1d1f"/>')
+
+
+def vscode():
+    return fill("#ffffff", "#e8edf4") + picture("vscode-logo", .62)
+
+
+MAC = 1024 / 824 * 1.012
+ICONS = {
+    "launcher": launcher, "files": finder, "terminal": terminal, "settings": settings,
+    "screenshot": screenshot, "typora": typora, "vscode": vscode,
+    "chrome": lambda: picture("chrome", 1), "brave": lambda: picture("brave", 1),
+    "obsidian": lambda: picture("obsidian", 1), "spotify": lambda: picture("spotify", 1),
+    "telegram": lambda: picture("telegram-ios", 1),
+    "wechat": lambda: picture("wechat", MAC), "tailscale": lambda: picture("tailscale", MAC),
+    "neovim": lambda: fill("#26333d", "#0c1318") + f'<image x="312" y="267" width="400" height="490" xlink:href="data:image/svg+xml;base64,{base64.b64encode((art / "neovim.svg").read_bytes()).decode()}"/>',
+    "zed": lambda: picture("zed", MAC),
+}
+
+
+def wrap(body):
+    p = squircle()
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">'
+            f'<defs><clipPath id="c"><path d="{p}"/></clipPath>'
+            '<filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="18"/></filter>'
+            '<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".65"/>'
+            '<stop offset=".5" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".3"/></linearGradient></defs>'
+            f'<path d="{p}" transform="translate(0 16)" filter="url(#s)" opacity=".34"/>'
+            f'<g clip-path="url(#c)">{body}<path d="{p}" fill="none" stroke="url(#rim)" stroke-width="14"/></g></svg>')
+
+
+out.mkdir(parents=True, exist_ok=True)
+for name, draw in ICONS.items():
+    subprocess.run(["rsvg-convert", "--unlimited", "-w", "256", "-h", "256", "-o", str(out / f"{name}.png")],
+                   input=wrap(draw()).encode(), check=True)

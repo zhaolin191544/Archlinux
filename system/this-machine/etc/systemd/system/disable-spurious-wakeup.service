@@ -1,0 +1,12 @@
+[Unit]
+Description=Disable USB and PCIe wake sources that restart the machine after shutdown
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=sleep.target suspend.target hibernate.target hybrid-sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/disable-spurious-wakeup
+
+[Install]
+WantedBy=multi-user.target sleep.target suspend.target hibernate.target hybrid-sleep.target

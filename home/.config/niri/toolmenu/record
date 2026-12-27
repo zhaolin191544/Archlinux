@@ -1,0 +1,31 @@
+#!/usr/bin/sh
+DEFAULT='{"audio": true, "framerate": 30, "audiodevice": ""}'
+SETTINGS=$HOME/.local/share/recsettings.json
+DATE=$(date +%Y-%m-%d_%H-%M-%S)
+TEMP=/tmp/$DATE.mp4
+
+if ! command -v jq >/dev/null 2>&1; then
+    echo "Error: jq is not installed. Please install jq to use this script."
+    exit 1
+fi
+
+if [ ! -f $SETTINGS ]; then
+    echo $DEFAULT | jq -c > $SETTINGS
+fi
+
+FRAMERATE=$(jq .framerate $SETTINGS)
+
+if ! [[ "$FRAMERATE" =~ ^[1-9][0-9]*$ ]]; then
+    notify-send "Invalid framerate: $FRAMERATE"
+    exit 1
+fi
+
+if [ "$(jq .audio $SETTINGS)" = "true" ]; then
+    AUDIO="-a=$(jq -r .audiodevice $SETTINGS)"
+fi
+
+wf-recorder -f $TEMP -r $FRAMERATE $AUDIO && notify-send "Recording stopped" &
+
+if [ $(pidof wf-recorder) ]; then
+    notify-send "Recording started"
+fi

@@ -1,0 +1,5 @@
+# 雾凇拼音之上的个人设置；升级词库时不会被覆盖。
+patch:
+  schema_list:
+    - schema: rime_ice
+  menu/page_size: 7

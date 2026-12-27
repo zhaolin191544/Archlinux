@@ -1,0 +1,6 @@
+[Unit]
+Description=Previous menu bar, Dock and notifications, used when desktop-shell fails
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/bin/sh -c 'mako & waybar & waybar -c "$HOME/.config/waybar/config-dock.jsonc" -s "$HOME/.config/waybar/style-dock.css" & wait'

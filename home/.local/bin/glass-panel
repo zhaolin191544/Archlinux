@@ -1,0 +1,1197 @@
+#!/usr/bin/env python3
+"""glass-panel — waybar 模块的 mac 控制中心式下拉卡片（liquid glass）.
+
+用法（waybar on-click 调用）:
+  glass-panel media     正在播放卡片：封面 + 曲目 + 进度条 + 控制键 + 歌词
+  glass-panel weather   天气卡片：大字当前温度 + 体感/湿度/风 + 未来数天预报
+  glass-panel control   控制中心：CPU / 内存 / GPU / 更新 / 防止休眠
+  glass-panel clock     大时钟 + 日历
+
+行为向 macOS 菜单栏弹层看齐：
+  再点一次同一模块 = 收起；点另一个模块 = 切换内容；
+  Esc 收起；鼠标进入过面板后移开 = 自动收起。
+玻璃由合成器渲染（niri layer-rule, namespace="glass-panel"），配色跟随 matugen。
+数据复用 waybar 脚本的缓存（歌词 ~/.cache/waybar-lyrics，位置 weather-location.json）。
+"""
+
+import calendar
+import ctypes
+import datetime
+import math
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+import cairo
+
+ctypes.CDLL("libgtk4-layer-shell.so.0", mode=os.RTLD_LAZY | os.RTLD_GLOBAL)
+
+# GTK 4.22 默认的 Vulkan 渲染器在 NVIDIA + layer-shell 上会 swapchain 报错、
+# 把窗口画成一条碎片（VK_ERROR_OUT_OF_DATE_KHR）。强制 OpenGL 渲染器。
+os.environ.setdefault("GSK_RENDERER", "gl")
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Playerctl", "2.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import (  # noqa: E402
+    Gdk,
+    Gio,
+    GLib,
+    Gtk,
+    Gtk4LayerShell as LayerShell,
+    Playerctl,
+)
+
+# 复用 waybar 脚本里的「站名标题 → 浏览器窗口标题」兜底（Netflix 等）
+sys.path.insert(0, os.path.expanduser("~/.config/waybar/scripts"))
+from nowplaying import browser_window_title, is_generic_title  # noqa: E402
+
+MATUGEN_CSS = os.path.expanduser("~/.config/waybar/colors.css")
+LYRICS_DIR = os.path.expanduser("~/.cache/waybar-lyrics")
+ART_DIR = os.path.expanduser("~/.cache/waybar-art")
+LOC_MANUAL = os.path.expanduser("~/.config/waybar/scripts/weather-location.json")
+LOC_CACHE = os.path.expanduser("~/.cache/waybar-weather-loc.json")
+PANEL_WEATHER_CACHE = os.path.expanduser("~/.cache/waybar-panel-weather.json")
+IDLE_PID = os.path.expanduser("~/.cache/glass-idle-inhibit.pid")
+
+WMO = {
+    0: ("󰖙", "晴"), 1: ("󰖙", "基本晴"), 2: ("󰖕", "多云"), 3: ("󰖐", "阴"),
+    45: ("󰖑", "雾"), 48: ("󰖑", "雾凇"),
+    51: ("󰖗", "毛毛雨"), 53: ("󰖗", "毛毛雨"), 55: ("󰖗", "毛毛雨"),
+    56: ("󰙿", "冻雨"), 57: ("󰙿", "冻雨"),
+    61: ("󰖗", "小雨"), 63: ("󰖖", "中雨"), 65: ("󰖖", "大雨"),
+    66: ("󰙿", "冻雨"), 67: ("󰙿", "冻雨"),
+    71: ("󰖘", "小雪"), 73: ("󰖘", "中雪"), 75: ("󰼶", "大雪"), 77: ("󰖘", "雪粒"),
+    80: ("󰖗", "阵雨"), 81: ("󰖖", "阵雨"), 82: ("󰖖", "强阵雨"),
+    85: ("󰖘", "阵雪"), 86: ("󰼶", "强阵雪"),
+    95: ("󰖓", "雷阵雨"), 96: ("󰖓", "雷雨冰雹"), 99: ("󰖓", "雷雨冰雹"),
+}
+WEEKDAY = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+
+
+def load_palette():
+    pal = {
+        "background": "#1a120e", "primary": "#ffb68c",
+        "on_surface_variant": "#d7c2b9", "error": "#ffb4ab",
+    }
+    try:
+        with open(MATUGEN_CSS) as f:
+            for m in re.finditer(r"@define-color\s+(\w+)\s+(#[0-9a-fA-F]{6})", f.read()):
+                pal[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return pal
+
+
+def rgba(hexcolor, alpha):
+    r, g, b = (int(hexcolor[i : i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+def build_css(p):
+    fg = "#ffffff"
+    accent = p["primary"]
+    return f"""
+    window {{ background: transparent; }}
+    .glass-root {{
+        background: {rgba(p['background'], 0.55)};
+        border-radius: 20px;
+        border: 1px solid {rgba(fg, 0.28)};
+        padding: 18px;
+    }}
+    .nf {{ font-family: "Symbols Nerd Font Mono", "JetBrainsMono Nerd Font"; }}
+    .h1 {{ color: {fg}; font-size: 16px; font-weight: 700; }}
+    .h2 {{ color: {rgba(fg, 0.72)}; font-size: 12px; }}
+    .dim {{ color: {rgba(fg, 0.55)}; font-size: 11px; }}
+    .accent {{ color: {accent}; }}
+    .art {{
+        border-radius: 14px;
+        border: 1px solid {rgba(fg, 0.20)};
+        background: rgba(0,0,0,0.35);
+    }}
+    .bigtemp {{ color: {fg}; font-size: 42px; font-weight: 300; }}
+    .bigicon {{ color: {accent}; font-size: 40px; }}
+    .chip {{
+        color: {fg};
+        background: rgba(0,0,0,0.30);
+        border: 1px solid {rgba(fg, 0.14)};
+        border-radius: 10px;
+        padding: 3px 9px;
+        font-size: 11px;
+    }}
+    .rowicon {{ color: {accent}; font-size: 15px; }}
+    .lyric-now {{ color: {fg}; font-size: 13px; font-style: italic; font-weight: 600; }}
+    .lyric-next {{ color: {rgba(fg, 0.45)}; font-size: 12px; font-style: italic; }}
+    .ctl {{
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        color: {fg};
+        font-size: 18px;
+        min-width: 34px; min-height: 34px;
+        border-radius: 999px;
+        padding: 0;
+    }}
+    .ctl:hover {{ background: {rgba(fg, 0.16)}; }}
+    .ctl.big {{ font-size: 24px; min-width: 42px; min-height: 42px; }}
+    scale {{ padding: 0; }}
+    scale trough {{
+        background: rgba(0,0,0,0.35);
+        border-radius: 999px;
+        min-height: 5px;
+    }}
+    scale highlight {{ background: {accent}; border-radius: 999px; }}
+    scale slider {{
+        background: {fg};
+        border-radius: 999px;
+        min-width: 11px; min-height: 11px;
+        margin: -3px;
+    }}
+    separator {{ background: {rgba(fg, 0.14)}; min-height: 1px; }}
+    .day-row label {{ color: {fg}; font-size: 13px; }}
+    .day-name {{ min-width: 44px; }}
+    .tab {{
+        background: rgba(0,0,0,0.30);
+        border: 1px solid {rgba(fg, 0.14)};
+        border-radius: 999px;
+        color: {rgba(fg, 0.75)};
+        font-size: 12px;
+        padding: 2px 12px;
+        min-height: 24px;
+        box-shadow: none;
+    }}
+    .tab:hover {{ background: {rgba(fg, 0.14)}; color: {fg}; }}
+    .tab.active {{
+        background: {accent};
+        border-color: transparent;
+        color: rgba(0,0,0,0.85);
+        font-weight: 700;
+    }}
+    .clock-big {{ color: {fg}; font-size: 52px; font-weight: 200; }}
+    .clock-date {{ color: {rgba(fg, 0.80)}; font-size: 14px; }}
+    .cal-head {{ color: {rgba(fg, 0.50)}; font-size: 11px; font-weight: 700; }}
+    .cal-day {{
+        color: {fg};
+        font-size: 12px;
+        min-width: 30px; min-height: 30px;
+        border-radius: 999px;
+    }}
+    .cal-day.today {{
+        background: {accent};
+        color: rgba(0,0,0,0.85);
+        font-weight: 700;
+    }}
+    .cal-title {{ color: {fg}; font-size: 13px; font-weight: 700; }}
+    .tile {{
+        background: rgba(0,0,0,0.30);
+        border: 1px solid {rgba(fg, 0.14)};
+        border-radius: 14px;
+        padding: 10px 12px;
+        min-width: 138px;
+        min-height: 64px;
+        box-shadow: none;
+    }}
+    .tile:hover {{ background: {rgba(fg, 0.12)}; }}
+    .tile-val {{ color: {fg}; font-size: 22px; font-weight: 600; }}
+    .tile-lbl {{ color: {rgba(fg, 0.58)}; font-size: 11px; }}
+    """
+
+
+def parse_lrc_cache(artist, title):
+    raw = f"{artist}\x00{title}".lower()
+    key = re.sub(r"[^\w一-鿿-]", "_", raw)[:120]
+    path = os.path.join(LYRICS_DIR, key + ".json")
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        return [tuple(x) for x in data] if data else None
+    except (OSError, ValueError):
+        return None
+
+
+# 弹层位置固定，不跟托盘数量 / 控制中心抽屉挤动。数值是距屏幕右缘。
+_PANEL_RIGHT = {
+    "clock": 20,
+    "weather": 90,
+    "media": 280,
+    "control": 280,
+    "im": 160,
+}
+
+
+def right_margin_for(mode):
+    return _PANEL_RIGHT.get(mode, 90)
+
+
+# ─── 应用 ─────────────────────────────────────────────────────────────────
+
+
+class GlassPanel(Gtk.Application):
+    def __init__(self):
+        super().__init__(
+            application_id="dev.lovewei.GlassPanel",
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
+        self.win = None
+        self.mode = None
+        self.started = False
+        self.provider = Gtk.CssProvider()
+        self.tick_id = None
+        self.anim_id = None
+        self.entered = False
+        self.pal = load_palette()
+
+    def do_command_line(self, cmdline):
+        args = cmdline.get_arguments()[1:]
+        mode = args[0] if args else "media"
+        if not self.started:
+            self.started = True
+            self.hold()
+            self.provider.load_from_string(build_css(load_palette()))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(),
+                self.provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+        if self.win is not None and self.mode == mode:
+            self.close_panel()  # 再点一次同一模块 = 收起
+        else:
+            self.open_panel(mode)
+        return 0
+
+    # ── 面板骨架 ─────────────────────────────────────────────────────────
+    def close_panel(self):
+        if self.tick_id:
+            GLib.source_remove(self.tick_id)
+            self.tick_id = None
+        if self.anim_id:
+            GLib.source_remove(self.anim_id)
+            self.anim_id = None
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
+        self.mode = None
+        self.entered = False
+
+    def open_panel(self, mode):
+        self.close_panel()
+        self.mode = mode
+        # 主题可能刚被 matugen 换过 — 每次打开重读配色
+        self.pal = load_palette()
+        self.provider.load_from_string(build_css(self.pal))
+
+        win = Gtk.ApplicationWindow(application=self, default_width=340)
+        self.win = win
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "glass-panel")
+        LayerShell.set_layer(win, LayerShell.Layer.TOP)
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_margin(win, LayerShell.Edge.TOP, 48)
+        LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
+        LayerShell.set_margin(win, LayerShell.Edge.RIGHT, right_margin_for(mode))
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.ON_DEMAND)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.add_css_class("glass-root")
+        win.set_child(root)
+        self.root = root
+
+        # Esc 收起
+        key = Gtk.EventControllerKey()
+        key.connect(
+            "key-pressed",
+            lambda c, kv, kc, st: (self.close_panel(), True)[1] if kv == 0xFF1B else False,
+        )
+        win.add_controller(key)
+        # mac 弹层习惯：鼠标进入过面板、再离开 = 收起
+        motion = Gtk.EventControllerMotion()
+        motion.connect("enter", lambda *a: setattr(self, "entered", True))
+        motion.connect("leave", lambda *a: self._maybe_autoclose())
+        win.add_controller(motion)
+
+        if mode == "media":
+            self.build_media()
+            self.tick_id = GLib.timeout_add(1000, self.refresh_media)
+        elif mode == "clock":
+            self.build_clock()
+            self.tick_id = GLib.timeout_add(1000, self.refresh_clock)
+        elif mode == "im":
+            self.build_im()
+        elif mode == "control":
+            self.build_control()
+            self.tick_id = GLib.timeout_add(2000, self.refresh_control)
+        else:
+            self.build_weather()
+
+        win.present()
+
+    def _maybe_autoclose(self):
+        if not self.entered:
+            return
+        GLib.timeout_add(400, lambda: (self.close_panel() if self.win else None, False)[1])
+
+    # ── 媒体卡片 ─────────────────────────────────────────────────────────
+    @staticmethod
+    def pick_player():
+        best, rank = None, None
+        for pn in Playerctl.list_players():
+            try:
+                p = Playerctl.Player.new_from_name(pn)
+                st = p.props.status or "Stopped"
+                if st == "Stopped" and not p.get_title():
+                    continue
+                r = (0 if st == "Playing" else 1, 0 if pn.name.startswith("spotify") else 1)
+                if rank is None or r < rank:
+                    best, rank = p, r
+            except GLib.Error:
+                continue
+        return best
+
+    def build_media(self):
+        r = self.root
+        top = Gtk.Box(spacing=14)
+        self.art = Gtk.Picture(
+            content_fit=Gtk.ContentFit.COVER, width_request=92, height_request=92
+        )
+        self.art.add_css_class("art")
+        top.append(self.art)
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
+        self.m_title = Gtk.Label(xalign=0, wrap=True, lines=2, ellipsize=3)
+        self.m_title.add_css_class("h1")
+        self.m_artist = Gtk.Label(xalign=0, ellipsize=3)
+        self.m_artist.add_css_class("h2")
+        self.m_player = Gtk.Label(xalign=0)
+        self.m_player.add_css_class("dim")
+        info.append(self.m_title)
+        info.append(self.m_artist)
+        info.append(self.m_player)
+        top.append(info)
+        r.append(top)
+
+        self.scale = Gtk.Scale(
+            orientation=Gtk.Orientation.HORIZONTAL, draw_value=False, hexpand=True
+        )
+        self.scale.set_range(0, 1)
+        self.scale.connect("change-value", self.on_seek)
+        r.append(self.scale)
+        times = Gtk.Box()
+        self.t_pos = Gtk.Label(label="0:00")
+        self.t_pos.add_css_class("dim")
+        self.t_len = Gtk.Label(label="0:00")
+        self.t_len.add_css_class("dim")
+        times.append(self.t_pos)
+        times.append(Gtk.Box(hexpand=True))
+        times.append(self.t_len)
+        r.append(times)
+
+        ctls = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER)
+        for glyph, cb, big in (
+            ("󰒮", lambda *_: self.player_do("previous"), False),
+            ("󰐊", lambda *_: self.player_do("play_pause"), True),
+            ("󰒭", lambda *_: self.player_do("next"), False),
+        ):
+            b = Gtk.Button(label=glyph)
+            b.add_css_class("ctl")
+            b.add_css_class("nf")
+            if big:
+                b.add_css_class("big")
+                self.btn_play = b
+            b.connect("clicked", cb)
+            ctls.append(b)
+        r.append(ctls)
+
+        self.lyr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.lyr_now = Gtk.Label(xalign=0, wrap=True)
+        self.lyr_now.add_css_class("lyric-now")
+        self.lyr_next = Gtk.Label(xalign=0, wrap=True)
+        self.lyr_next.add_css_class("lyric-next")
+        self.lyr_box.append(Gtk.Separator())
+        self.lyr_box.append(self.lyr_now)
+        self.lyr_box.append(self.lyr_next)
+        r.append(self.lyr_box)
+
+        self._art_url = None
+        self._cur_track = ("", "")
+        self.refresh_media()
+
+    def player_do(self, action):
+        p = self.pick_player()
+        if p:
+            try:
+                getattr(p, action)()
+            except GLib.Error:
+                pass
+        GLib.timeout_add(150, lambda: (self.refresh_media(), False)[1])
+
+    def on_seek(self, scale, scroll, value):
+        p = self.pick_player()
+        if p:
+            try:
+                p.set_position(int(value * 1e6))
+            except GLib.Error:
+                pass
+        return False
+
+    def refresh_media(self):
+        if self.win is None or self.mode != "media":
+            return False
+        p = self.pick_player()
+        if p is None:
+            self.m_title.set_label("没有正在播放的内容")
+            self.m_artist.set_label("打开 Spotify 或在浏览器里播放点什么")
+            self.m_player.set_label("")
+            self.lyr_now.set_label("")
+            self.lyr_next.set_label("")
+            self.art.set_paintable(None)
+            self._cur_track = ("", "")
+            return True
+        title = p.get_title() or ""
+        artist = p.get_artist() or ""
+        status = p.props.status or ""
+        name = (p.props.player_name or "").split(".")[0]
+        if is_generic_title(title) or title.strip().lower() == name.lower():
+            fb = browser_window_title(name.lower())
+            if fb:
+                title = fb
+        meta = p.props.metadata
+        length_s = 0
+        art_url = None
+        if meta:
+            keys = meta.keys()
+            if "mpris:length" in keys:
+                length_s = meta["mpris:length"] / 1e6
+            if "mpris:artUrl" in keys:
+                art_url = meta["mpris:artUrl"]
+        try:
+            pos_s = (p.get_position() or 0) / 1e6
+        except GLib.Error:
+            pos_s = 0
+
+        self._cur_track = (artist, title)
+        self.m_title.set_label(title or "未知曲目")
+        self.m_artist.set_label(artist)
+        state = {"Playing": "播放中", "Paused": "已暂停"}.get(status, status)
+        self.m_player.set_label(f"{name} · {state}")
+        self.btn_play.set_label("󰏤" if status == "Playing" else "󰐊")
+        if length_s:
+            self.scale.set_range(0, length_s)
+            self.scale.set_value(min(pos_s, length_s))
+        self.t_pos.set_label(f"{int(pos_s//60)}:{int(pos_s%60):02d}")
+        self.t_len.set_label(f"{int(length_s//60)}:{int(length_s%60):02d}" if length_s else "--")
+
+        if art_url != self._art_url:
+            self._art_url = art_url
+            self.load_art(art_url)
+
+        lines = parse_lrc_cache(artist, title)
+        cur = nxt = ""
+        if lines and pos_s > 0:
+            for i, (t, line) in enumerate(lines):
+                if pos_s >= t:
+                    if line:
+                        cur = line
+                        nxt = next((l for t2, l in lines[i + 1:] if l), "")
+                else:
+                    break
+        self.lyr_box.set_visible(bool(lines))
+        self.lyr_now.set_label(cur or "♪")
+        self.lyr_next.set_label(nxt)
+        return True
+
+    def load_art(self, url):
+        self.art.set_paintable(None)
+        if not url:
+            return
+        if url.startswith("file://"):
+            self.art.set_filename(urllib.parse.unquote(url[7:]))
+            return
+
+        def worker():
+            try:
+                os.makedirs(ART_DIR, exist_ok=True)
+                path = os.path.join(
+                    ART_DIR, hashlib.sha1(url.encode()).hexdigest() + ".img"
+                )
+                if not os.path.exists(path):
+                    req = urllib.request.Request(url, headers={"User-Agent": "glass-panel"})
+                    with urllib.request.urlopen(req, timeout=10) as resp, open(path, "wb") as f:
+                        f.write(resp.read())
+                GLib.idle_add(
+                    lambda: self.art.set_filename(path)
+                    if self.win and self._art_url == url
+                    else None
+                )
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ── 天气卡片（多城市）─────────────────────────────────────────────────
+    @staticmethod
+    def get_cities():
+        try:
+            with open(LOC_MANUAL) as f:
+                loc = json.load(f)
+            if "cities" in loc and loc["cities"]:
+                return [
+                    {"lat": c["lat"], "lon": c["lon"], "city": c.get("name", "?")}
+                    for c in loc["cities"]
+                ]
+            if "lat" in loc:
+                return [loc | {"city": loc.get("city", "?")}]
+        except (OSError, ValueError):
+            pass
+        return [{"lat": 32.62639, "lon": 116.99694, "city": "淮南"}]
+
+    # ── 控制中心 ──────────────────────────────────────────────────────────
+    def build_control(self):
+        r = self.root
+        title = Gtk.Label(label="控制中心", xalign=0)
+        title.add_css_class("h1")
+        r.append(title)
+
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        r.append(grid)
+        self.ctl_cpu = self._tile("CPU", "…")
+        self.ctl_mem = self._tile("内存", "…")
+        self.ctl_gpu = self._tile("GPU", "…")
+        self.ctl_upd = self._tile("更新", "…")
+        grid.attach(self.ctl_cpu[0], 0, 0, 1, 1)
+        grid.attach(self.ctl_mem[0], 1, 0, 1, 1)
+        grid.attach(self.ctl_gpu[0], 0, 1, 1, 1)
+        grid.attach(self.ctl_upd[0], 1, 1, 1, 1)
+        self.ctl_cpu[0].connect("clicked", lambda *_: self._spawn("kitty", "--class", "btop", "-e", "btop"))
+        self.ctl_mem[0].connect("clicked", lambda *_: self._spawn("kitty", "--class", "btop", "-e", "btop"))
+        self.ctl_gpu[0].connect("clicked", lambda *_: self._spawn("kitty", "--class", "btop", "-e", "btop"))
+        self.ctl_upd[0].connect(
+            "clicked",
+            lambda *_: self._spawn("kitty", "--hold", "sh", "-c", "sudo pacman -Syu"),
+        )
+
+        self.ctl_mouse = Gtk.Label(xalign=0)
+        self.ctl_mouse.add_css_class("dim")
+        r.append(self.ctl_mouse)
+
+        row = Gtk.Box(spacing=8)
+        r.append(row)
+        self.ctl_idle = Gtk.Button()
+        self.ctl_idle.add_css_class("tab")
+        self.ctl_idle.connect("clicked", lambda *_: self._toggle_idle())
+        row.append(self.ctl_idle)
+        settings = Gtk.Button(label="系统设置")
+        settings.add_css_class("tab")
+        settings.connect(
+            "clicked",
+            lambda *_: self._spawn(
+                "env", "XDG_CURRENT_DESKTOP=GNOME", "gnome-control-center"
+            ),
+        )
+        row.append(settings)
+        monitor = Gtk.Button(label="活动监视器")
+        monitor.add_css_class("tab")
+        monitor.connect("clicked", lambda *_: self._spawn("missioncenter"))
+        row.append(monitor)
+
+        self._cpu_sample = None
+        self.refresh_control()
+        GLib.timeout_add(80, lambda: (self.refresh_control(), False)[1])
+        threading.Thread(target=self._load_updates, daemon=True).start()
+
+    def _tile(self, label, value):
+        btn = Gtk.Button()
+        btn.add_css_class("tile")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        val = Gtk.Label(label=value, xalign=0)
+        val.add_css_class("tile-val")
+        lbl = Gtk.Label(label=label, xalign=0)
+        lbl.add_css_class("tile-lbl")
+        box.append(val)
+        box.append(lbl)
+        btn.set_child(box)
+        return btn, val
+
+    def _spawn(self, *cmd):
+        subprocess.Popen(cmd, start_new_session=True)
+        self.close_panel()
+
+    @staticmethod
+    def _idle_running():
+        try:
+            with open(IDLE_PID) as f:
+                pid = int(f.read().strip())
+            os.kill(pid, 0)
+            return pid
+        except (OSError, ValueError):
+            return None
+
+    def _toggle_idle(self):
+        pid = self._idle_running()
+        if pid:
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+            try:
+                os.remove(IDLE_PID)
+            except OSError:
+                pass
+        else:
+            proc = subprocess.Popen(
+                [
+                    "systemd-inhibit",
+                    "--what=idle",
+                    "--who=glass-panel",
+                    "--why=Caffeine",
+                    "sleep",
+                    "infinity",
+                ],
+                start_new_session=True,
+            )
+            os.makedirs(os.path.dirname(IDLE_PID), exist_ok=True)
+            with open(IDLE_PID, "w") as f:
+                f.write(str(proc.pid))
+        self.refresh_control()
+
+    def refresh_control(self):
+        if self.win is None or self.mode != "control":
+            return False
+        # CPU
+        try:
+            with open("/proc/stat") as f:
+                vals = list(map(int, f.readline().split()[1:]))
+            idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+            total = sum(vals)
+            prev = self._cpu_sample
+            self._cpu_sample = (idle, total)
+            if prev:
+                di, dt = idle - prev[0], total - prev[1]
+                pct = 0 if dt <= 0 else round(100 * (1 - di / dt))
+                self.ctl_cpu[1].set_label(f"{pct}%")
+        except Exception:
+            pass
+        # RAM
+        try:
+            info = {}
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    k, v, *_ = line.split()
+                    info[k.rstrip(":")] = int(v)
+            used = info["MemTotal"] - info["MemAvailable"]
+            pct = round(100 * used / info["MemTotal"])
+            self.ctl_mem[1].set_label(f"{pct}%")
+        except Exception:
+            pass
+        # GPU
+        try:
+            out = subprocess.check_output(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=utilization.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                text=True,
+                timeout=1,
+            ).strip()
+            self.ctl_gpu[1].set_label(f"{out}%")
+        except Exception:
+            self.ctl_gpu[1].set_label("—")
+        # mouse
+        try:
+            with open("/sys/class/power_supply/hidpp_battery_0/capacity") as f:
+                self.ctl_mouse.set_label(f"鼠标电量  {f.read().strip()}%")
+                self.ctl_mouse.set_visible(True)
+        except OSError:
+            self.ctl_mouse.set_visible(False)
+        on = self._idle_running() is not None
+        self.ctl_idle.set_label("防止休眠 开" if on else "防止休眠 关")
+        if on:
+            self.ctl_idle.add_css_class("active")
+        else:
+            self.ctl_idle.remove_css_class("active")
+        return True
+
+    def _load_updates(self):
+        try:
+            n = subprocess.check_output(
+                ["bash", "-lc", "checkupdates 2>/dev/null | wc -l"],
+                text=True,
+                timeout=12,
+            ).strip()
+        except Exception:
+            n = "—"
+        GLib.idle_add(self._set_updates, n)
+
+    def _set_updates(self, n):
+        if self.win is not None and self.mode == "control":
+            self.ctl_upd[1].set_label(n)
+        return False
+
+    def build_weather(self):
+        self.cities = self.get_cities()
+        self.city_idx = getattr(self, "city_idx", 0) % len(self.cities)
+
+        # 城市切换 tab（mac 分段控件风格）
+        tabs = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        self.tab_btns = []
+        for i, c in enumerate(self.cities):
+            b = Gtk.Button(label=c["city"])
+            b.add_css_class("tab")
+            b.connect("clicked", lambda _b, i=i: self.switch_city(i))
+            tabs.append(b)
+            self.tab_btns.append(b)
+        self.root.append(tabs)
+
+        self.w_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.root.append(self.w_box)
+        self.show_city()
+
+    def switch_city(self, idx):
+        self.city_idx = idx
+        self.show_city()
+
+    def show_city(self):
+        for i, b in enumerate(self.tab_btns):
+            if i == self.city_idx:
+                b.add_css_class("active")
+            else:
+                b.remove_css_class("active")
+        loc = self.cities[self.city_idx]
+        cached = None
+        try:
+            with open(self._wcache(loc)) as f:
+                cached = json.load(f)
+        except (OSError, ValueError):
+            pass
+        if cached and time.time() - cached.get("ts", 0) < 1800:
+            self.render_weather(cached["data"], cached["loc"])
+        else:
+            while (c := self.w_box.get_first_child()) is not None:
+                self.w_box.remove(c)
+            lbl = Gtk.Label(label=f"正在获取{loc['city']}天气 …")
+            lbl.add_css_class("h2")
+            self.w_box.append(lbl)
+            threading.Thread(target=self.fetch_weather, args=(loc,), daemon=True).start()
+
+    @staticmethod
+    def _wcache(loc):
+        return PANEL_WEATHER_CACHE + "." + loc.get("city", "x")
+
+    def fetch_weather(self, loc):
+        q = urllib.parse.urlencode(
+            {
+                "latitude": loc["lat"],
+                "longitude": loc["lon"],
+                "current": "temperature_2m,apparent_temperature,relative_humidity_2m,"
+                "weather_code,wind_speed_10m",
+                "hourly": "temperature_2m,weather_code",
+                "forecast_hours": 13,
+                "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
+                "precipitation_probability_max",
+                "timezone": "auto",
+                "forecast_days": 5,
+            }
+        )
+        try:
+            req = urllib.request.Request(
+                f"https://api.open-meteo.com/v1/forecast?{q}",
+                headers={"User-Agent": "glass-panel"},
+            )
+            with urllib.request.urlopen(req, timeout=12) as r:
+                data = json.load(r)
+            with open(self._wcache(loc), "w") as f:
+                json.dump({"ts": time.time(), "loc": loc, "data": data}, f)
+            GLib.idle_add(self.render_weather, data, loc)
+        except Exception:
+            pass
+
+    def render_weather(self, d, loc):
+        if self.win is None or self.mode != "weather":
+            return
+        if loc.get("city") != self.cities[self.city_idx]["city"]:
+            return  # 抓回来时用户已切到别的城市
+        box = self.w_box
+        while (c := box.get_first_child()) is not None:
+            box.remove(c)
+
+        cur = d["current"]
+        icon, desc = WMO.get(cur["weather_code"], ("󰖕", ""))
+
+        head = Gtk.Box(spacing=14)
+        ic = Gtk.Label(label=icon)
+        ic.add_css_class("bigicon")
+        ic.add_css_class("nf")
+        head.append(ic)
+        hv = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, valign=Gtk.Align.CENTER)
+        city = Gtk.Label(label=f"{loc.get('city','')} · {desc}", xalign=0)
+        city.add_css_class("h2")
+        hv.append(city)
+        temp = Gtk.Label(label=f"{round(cur['temperature_2m'])}°", xalign=0)
+        temp.add_css_class("bigtemp")
+        hv.append(temp)
+        head.append(hv)
+        head.append(Gtk.Box(hexpand=True))
+        box.append(head)
+
+        chips = Gtk.Box(spacing=6)
+        for txt in (
+            f"体感 {round(cur['apparent_temperature'])}°",
+            f"湿度 {cur['relative_humidity_2m']}%",
+            f"风 {round(cur['wind_speed_10m'])} km/h",
+        ):
+            c = Gtk.Label(label=txt)
+            c.add_css_class("chip")
+            chips.append(c)
+        box.append(chips)
+
+        # 未来 12 小时（每 3 小时取一格）
+        box.append(Gtk.Separator())
+        hours = Gtk.Box(spacing=0, homogeneous=True)
+        now_idx = 0
+        hh = d["hourly"]
+        for i in range(now_idx + 1, min(now_idx + 13, len(hh["time"])), 3):
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t = Gtk.Label(label=hh["time"][i][11:16])
+            t.add_css_class("dim")
+            wi, _ = WMO.get(hh["weather_code"][i], ("󰖕", ""))
+            wl = Gtk.Label(label=wi)
+            wl.add_css_class("rowicon")
+            wl.add_css_class("nf")
+            tt = Gtk.Label(label=f"{round(hh['temperature_2m'][i])}°")
+            tt.add_css_class("day-row")
+            tt.add_css_class("h2")
+            col.append(t)
+            col.append(wl)
+            col.append(tt)
+            hours.append(col)
+        box.append(hours)
+
+        box.append(Gtk.Separator())
+        daily = d["daily"]
+        for i, date in enumerate(daily["time"]):
+            row = Gtk.Box(spacing=10)
+            row.add_css_class("day-row")
+            day = (
+                "今天" if i == 0 else "明天" if i == 1
+                else WEEKDAY[time.strptime(date, "%Y-%m-%d").tm_wday]
+            )
+            dn = Gtk.Label(label=day, xalign=0)
+            dn.add_css_class("day-name")
+            row.append(dn)
+            wi, wd = WMO.get(daily["weather_code"][i], ("󰖕", ""))
+            wl = Gtk.Label(label=wi)
+            wl.add_css_class("rowicon")
+            wl.add_css_class("nf")
+            row.append(wl)
+            rain = daily["precipitation_probability_max"][i]
+            if rain and rain >= 20:
+                rl = Gtk.Label(label=f"󰖌 {rain}%")
+                rl.add_css_class("dim")
+                rl.add_css_class("nf")
+                row.append(rl)
+            row.append(Gtk.Box(hexpand=True))
+            mm = Gtk.Label(
+                label=f"{round(daily['temperature_2m_min'][i])}° ~ "
+                f"{round(daily['temperature_2m_max'][i])}°"
+            )
+            row.append(mm)
+            box.append(row)
+
+        foot = Gtk.Label(label="open-meteo · 打开时自动刷新", xalign=0)
+        foot.add_css_class("dim")
+        box.append(foot)
+
+    # ── 输入法卡片 ───────────────────────────────────────────────────────
+    IM_INFO = {
+        "rime": ("中", "中文 · 雾凇拼音", "rime 引擎 · 全拼"),
+        "keyboard-us": ("A", "英文 · ABC", "US 键盘直接键入"),
+    }
+
+    @staticmethod
+    def im_list():
+        """从 fcitx5 profile 读输入法列表（顺序即配置顺序）。"""
+        ims, in_item = [], False
+        try:
+            with open(os.path.expanduser("~/.config/fcitx5/profile")) as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("["):
+                        in_item = re.fullmatch(r"\[Groups/\d+/Items/\d+\]", line) is not None
+                    elif in_item and line.startswith("Name="):
+                        ims.append(line[5:])
+        except OSError:
+            pass
+        return ims or ["keyboard-us", "rime"]
+
+    @staticmethod
+    def im_current():
+        import subprocess
+
+        try:
+            return subprocess.run(
+                ["fcitx5-remote", "-n"], capture_output=True, text=True, timeout=2
+            ).stdout.strip()
+        except Exception:
+            return ""
+
+    def build_im(self):
+        r = self.root
+        head = Gtk.Label(label="输入法", xalign=0)
+        head.add_css_class("h1")
+        r.append(head)
+
+        self.im_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        r.append(self.im_box)
+        self.draw_im_rows()
+
+        r.append(Gtk.Separator())
+        acts = Gtk.Box(spacing=6)
+        for label, cmd in (
+            ("󰒓 配置工具", ["fcitx5-configtool"]),
+            ("󰑓 重启输入法", ["sh", "-c", "fcitx5 -d --replace"]),
+        ):
+            b = Gtk.Button(label=label)
+            b.add_css_class("tab")
+            b.add_css_class("nf")
+            b.connect("clicked", lambda _b, c=cmd: self.im_spawn(c))
+            acts.append(b)
+        r.append(acts)
+
+        r.append(Gtk.Separator())
+        for tip in (
+            "Ctrl+Space  中 / 英切换（或点下面的行）",
+            "Shift  临时英文，回车上屏 · - / = 翻页",
+            "rq 日期 · sj 时间 · v 开头打特殊符号",
+            "详见 ~/输入法使用指南.md",
+        ):
+            t = Gtk.Label(label=tip, xalign=0)
+            t.add_css_class("dim")
+            r.append(t)
+
+    def draw_im_rows(self):
+        while (c := self.im_box.get_first_child()) is not None:
+            self.im_box.remove(c)
+        cur = self.im_current()
+        for im in self.im_list():
+            glyph, name, desc = self.IM_INFO.get(im, ("?", im, ""))
+            row = Gtk.Button()
+            row.add_css_class("tab")
+            if im == cur:
+                row.add_css_class("active")
+            inner = Gtk.Box(spacing=10)
+            g = Gtk.Label(label=glyph)
+            g.add_css_class("h1")
+            inner.append(g)
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            n = Gtk.Label(label=name, xalign=0)
+            n.add_css_class("day-row")
+            v.append(n)
+            if desc:
+                d = Gtk.Label(label=desc, xalign=0)
+                d.add_css_class("dim")
+                v.append(d)
+            inner.append(v)
+            if im == cur:
+                inner.append(Gtk.Box(hexpand=True))
+                chk = Gtk.Label(label="󰄬")
+                chk.add_css_class("nf")
+                inner.append(chk)
+            row.set_child(inner)
+            row.connect("clicked", lambda _b, i=im: self.im_switch(i))
+            self.im_box.append(row)
+
+    def im_switch(self, im):
+        self.im_spawn(["fcitx5-remote", "-s", im], close=False)
+        GLib.timeout_add(200, lambda: (self.draw_im_rows(), False)[1])
+
+    def im_spawn(self, cmd, close=True):
+        import subprocess
+
+        subprocess.Popen(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        if close:
+            self.close_panel()
+
+    # ── 时钟 / 日历卡片 ──────────────────────────────────────────────────
+    def build_clock(self):
+        r = self.root
+        # 物理走针的模拟时钟：秒针 30fps 平滑扫动（机械表跑秒的感觉）
+        self.clock_face = Gtk.DrawingArea(
+            content_width=190, content_height=190, halign=Gtk.Align.CENTER
+        )
+        self.clock_face.set_draw_func(self.draw_clock_face)
+        r.append(self.clock_face)
+        self.anim_id = GLib.timeout_add(
+            33, lambda: (self.clock_face.queue_draw(), True)[1]
+        )
+
+        self.ck_time = Gtk.Label(halign=Gtk.Align.CENTER)
+        self.ck_time.add_css_class("clock-big")
+        r.append(self.ck_time)
+        self.ck_date = Gtk.Label(halign=Gtk.Align.CENTER)
+        self.ck_date.add_css_class("clock-date")
+        r.append(self.ck_date)
+        r.append(Gtk.Separator())
+
+        today = datetime.date.today()
+        self.cal_ym = [today.year, today.month]
+
+        nav = Gtk.Box(spacing=6)
+        self.cal_title = Gtk.Label(hexpand=True, xalign=0)
+        self.cal_title.add_css_class("cal-title")
+        nav.append(self.cal_title)
+        for glyph, cb in (
+            ("‹", lambda *_: self.cal_shift(-1)),
+            ("今天", lambda *_: self.cal_reset()),
+            ("›", lambda *_: self.cal_shift(+1)),
+        ):
+            b = Gtk.Button(label=glyph)
+            b.add_css_class("tab")
+            b.connect("clicked", cb)
+            nav.append(b)
+        r.append(nav)
+
+        self.cal_grid = Gtk.Grid(
+            column_homogeneous=True, row_spacing=2, column_spacing=2
+        )
+        r.append(self.cal_grid)
+        self.refresh_clock()
+        self.draw_calendar()
+
+    def draw_clock_face(self, area, ctx, w, h):
+        cx, cy = w / 2, h / 2
+        radius = min(w, h) / 2 - 4
+
+        def hexrgb(hx):
+            return tuple(int(hx[i : i + 2], 16) / 255 for i in (1, 3, 5))
+
+        ar, ag, ab = hexrgb(self.pal["primary"])
+
+        # 表盘：玻璃上的玻璃 —— 淡淡的白雾 + 亮边圈
+        ctx.arc(cx, cy, radius, 0, 2 * math.pi)
+        ctx.set_source_rgba(1, 1, 1, 0.07)
+        ctx.fill()
+        grad = 0.30
+        ctx.arc(cx, cy, radius, 0, 2 * math.pi)
+        ctx.set_source_rgba(1, 1, 1, grad)
+        ctx.set_line_width(1.5)
+        ctx.stroke()
+
+        # 刻度：60 细分 + 12 主刻度
+        for i in range(60):
+            a = i * math.pi / 30
+            major = i % 5 == 0
+            r1 = radius - (10 if major else 6)
+            r2 = radius - 3
+            ctx.move_to(cx + r1 * math.sin(a), cy - r1 * math.cos(a))
+            ctx.line_to(cx + r2 * math.sin(a), cy - r2 * math.cos(a))
+            ctx.set_source_rgba(1, 1, 1, 0.75 if major else 0.30)
+            ctx.set_line_width(2.2 if major else 1.0)
+            ctx.stroke()
+
+        # 数字 12/3/6/9
+        ctx.select_font_face("SF Pro", 0, 0)
+        ctx.set_font_size(15)
+        ctx.set_source_rgba(1, 1, 1, 0.85)
+        for num, ang in (("12", 0), ("3", math.pi / 2), ("6", math.pi), ("9", 1.5 * math.pi)):
+            ext = ctx.text_extents(num)
+            tr = radius - 24
+            tx = cx + tr * math.sin(ang) - ext.width / 2 - ext.x_bearing
+            ty = cy - tr * math.cos(ang) - ext.height / 2 - ext.y_bearing
+            ctx.move_to(tx, ty)
+            ctx.show_text(num)
+
+        now = time.time()
+        lt = time.localtime(now)
+        frac = now % 1
+        sec = lt.tm_sec + frac
+        minute = lt.tm_min + sec / 60
+        hour = (lt.tm_hour % 12) + minute / 60
+
+        def hand(angle, length, width, rgba_c, tail=0.0):
+            ctx.save()
+            ctx.translate(cx, cy)
+            ctx.rotate(angle)
+            ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+            ctx.set_line_width(width)
+            ctx.set_source_rgba(*rgba_c)
+            ctx.move_to(0, tail * radius)
+            ctx.line_to(0, -length * radius)
+            ctx.stroke()
+            ctx.restore()
+
+        # 时/分针：白色圆头；秒针：主题色细针带尾巴（机械表样式）
+        for angle, length, width, col, tail in (
+            (hour * math.pi / 6, 0.50, 5.0, (1, 1, 1, 0.95), 0.0),
+            (minute * math.pi / 30, 0.74, 3.4, (1, 1, 1, 0.95), 0.0),
+            (sec * math.pi / 30, 0.80, 1.6, (ar, ag, ab, 1.0), 0.16),
+        ):
+            hand(angle, length, width, col, tail)
+
+        # 中心轴帽
+        ctx.arc(cx, cy, 4.6, 0, 2 * math.pi)
+        ctx.set_source_rgba(ar, ag, ab, 1)
+        ctx.fill()
+        ctx.arc(cx, cy, 2.0, 0, 2 * math.pi)
+        ctx.set_source_rgba(0, 0, 0, 0.55)
+        ctx.fill()
+
+    def refresh_clock(self):
+        if self.win is None or self.mode != "clock":
+            return False
+        now = datetime.datetime.now()
+        self.ck_time.set_label(now.strftime("%H:%M:%S"))
+        wd = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][now.weekday()]
+        self.ck_date.set_label(f"{now.year}年{now.month}月{now.day}日 · {wd}")
+        return True
+
+    def cal_shift(self, d):
+        y, m = self.cal_ym
+        m += d
+        if m == 0:
+            y, m = y - 1, 12
+        elif m == 13:
+            y, m = y + 1, 1
+        self.cal_ym = [y, m]
+        self.draw_calendar()
+
+    def cal_reset(self):
+        t = datetime.date.today()
+        self.cal_ym = [t.year, t.month]
+        self.draw_calendar()
+
+    def draw_calendar(self):
+        g = self.cal_grid
+        while (c := g.get_first_child()) is not None:
+            g.remove(c)
+        y, m = self.cal_ym
+        self.cal_title.set_label(f"{y}年{m}月")
+        for col, name in enumerate(["一", "二", "三", "四", "五", "六", "日"]):
+            h = Gtk.Label(label=name)
+            h.add_css_class("cal-head")
+            g.attach(h, col, 0, 1, 1)
+        today = datetime.date.today()
+        for row, week in enumerate(calendar.monthcalendar(y, m), start=1):
+            for col, day in enumerate(week):
+                if day == 0:
+                    g.attach(Gtk.Label(label=""), col, row, 1, 1)
+                    continue
+                lbl = Gtk.Label(label=str(day))
+                lbl.add_css_class("cal-day")
+                if (y, m, day) == (today.year, today.month, today.day):
+                    lbl.add_css_class("today")
+                g.attach(lbl, col, row, 1, 1)
+
+
+if __name__ == "__main__":
+    sys.exit(GlassPanel().run(sys.argv))

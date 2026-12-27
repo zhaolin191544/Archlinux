@@ -1,0 +1,34 @@
+// Adapted: upstream shipped `layout "us,ru"` with `grp:win_space_toggle`.
+// Two problems on this machine:
+//   1. No Russian needed — this is a Chinese system using fcitx5.
+//   2. Win+Space is fcitx5's own input-method toggle. Leaving the xkb group
+//      switcher on that key makes the two fight over the same shortcut.
+// So: plain `us`, and CJK input is left entirely to fcitx5.
+
+input {
+    keyboard {
+        xkb {
+            layout "us"
+        }
+        // Snappier key repeat — closer to macOS defaults than the X11 default.
+        repeat-delay 250
+        repeat-rate 40
+    }
+
+    mouse {
+        accel-profile "flat"
+    }
+
+    touchpad {
+        tap
+        natural-scroll
+        dwt
+        accel-profile "adaptive"
+    }
+
+    // macOS never focuses a window just because the pointer crossed it.
+    // Leaving focus-follows-mouse off matches that expectation.
+
+    // Don't steal focus from a fullscreen game etc.
+    workspace-auto-back-and-forth
+}

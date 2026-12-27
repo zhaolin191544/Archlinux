@@ -1,0 +1,64 @@
+#!/bin/bash
+# Gigabyte X870E keeps PME enabled on chipset PCIe ports that runtime-suspend
+# to D3. sysfs wakeup=disabled does not clear that bit, so S5 turns into
+# an immediate power-on. Clear the hardware PME enable before poweroff.
+case "${1:-poweroff}" in
+  reboot|kexec) exit 0 ;;
+esac
+
+kmsg() { printf '%s\n' "disable-spurious-wakeup: $*" > /dev/kmsg 2>/dev/null || true; }
+kmsg "start ${1:-poweroff}"
+
+if [[ -w /proc/acpi/wakeup ]]; then
+  for _pass in 1 2 3; do
+    mapfile -t devs < <(awk 'NR>1 && $3 ~ /\*enabled/ { print $1 }' /proc/acpi/wakeup | sort -u)
+    if ((${#devs[@]} == 0)); then
+      break
+    fi
+    for dev in "${devs[@]}"; do
+      printf '%s\n' "$dev" > /proc/acpi/wakeup || true
+    done
+  done
+fi
+
+shopt -s nullglob
+for f in /sys/bus/usb/devices/*/power/wakeup \
+         /sys/bus/pci/devices/*/power/wakeup \
+         /sys/bus/thunderbolt/devices/*/power/wakeup; do
+  [[ -w $f ]] || continue
+  state=$(cat "$f" 2>/dev/null) || continue
+  if [[ $state == enabled ]]; then
+    printf '%s\n' disabled > "$f" || true
+  fi
+done
+
+for ctrl in /sys/bus/pci/devices/*/power/control; do
+  dev=$(dirname "$(dirname "$ctrl")")
+  driver=""
+  if [[ -L $dev/driver ]]; then
+    driver=$(basename "$(readlink "$dev/driver")")
+  fi
+  case "$driver" in
+    pcieport|thunderbolt|xhci_hcd|xhci-pci-prom21)
+      printf '%s\n' on > "$ctrl" 2>/dev/null || true
+      ;;
+  esac
+done
+
+if [[ -x /usr/bin/setpci ]]; then
+  for dev in /sys/bus/pci/devices/*; do
+    bdf=${dev##*/}
+    bdf=${bdf#0000:}
+    # PMCSR bit 8 PME_En=0, bit 15 PME_Status write-1-to-clear.
+    /usr/bin/setpci -s "$bdf" CAP_PM+4.w=8000:8100 >/dev/null 2>&1 || true
+  done
+fi
+
+if [[ -x /usr/bin/ethtool ]]; then
+  for iface in /sys/class/net/*; do
+    [[ -e $iface/device ]] || continue
+    /usr/bin/ethtool -s "$(basename "$iface")" wol d 2>/dev/null || true
+  done
+fi
+
+kmsg "done"

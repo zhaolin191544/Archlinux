@@ -1,0 +1,162 @@
+// Glass for the Quickshell desktop (~/.config/quickshell/desktop/shell).
+// The menu bar touches the screen edges, so it is only blurred.
+layer-rule {
+    match namespace="^shell-bar$"
+    background-effect {
+        blur true
+        xray true
+    }
+}
+
+layer-rule {
+    match namespace="^shell-dock$"
+    geometry-corner-radius 24
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        liquid-glass {
+            refraction-strength 6.0
+            power-factor 3
+            refraction-power 1.2
+            glow-weight 0.001
+            edge-lighting 0.5
+            saturation 1.1
+            vibrancy 0.3
+            adaptive-dim 0.15
+            physical-refraction 0.5
+            lens-distortion 0
+            fringing 1.0
+        }
+    }
+}
+
+layer-rule {
+    match namespace="^shell-panel$"
+    geometry-corner-radius 20
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        liquid-glass {
+            refraction-strength 6.0
+            power-factor 3
+            refraction-power 1.2
+            glow-weight 0.001
+            edge-lighting 0.5
+            saturation 1.1
+            vibrancy 0.3
+            adaptive-dim 0.15
+            physical-refraction 0.5
+            lens-distortion 0
+            fringing 1.0
+        }
+    }
+}
+
+layer-rule {
+    match namespace="^shell-osd$"
+    geometry-corner-radius 24
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        liquid-glass {
+            refraction-strength 6.0
+            power-factor 3
+            refraction-power 1.2
+            glow-weight 0.001
+            edge-lighting 0.5
+            saturation 1.1
+            vibrancy 0.3
+            adaptive-dim 0.15
+            physical-refraction 0.5
+            lens-distortion 0
+            fringing 1.0
+        }
+    }
+}
+
+layer-rule {
+    match namespace="^shell-notification$"
+    geometry-corner-radius 20
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        liquid-glass {
+            refraction-strength 6.0
+            power-factor 3
+            refraction-power 1.2
+            glow-weight 0.001
+            edge-lighting 0.5
+            saturation 1.1
+            vibrancy 0.3
+            adaptive-dim 0.15
+            physical-refraction 0.5
+            lens-distortion 0
+            fringing 1.0
+        }
+    }
+}
+
+layer-rule {
+    match namespace="^shell-spotlight$"
+    geometry-corner-radius 30
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        liquid-glass {
+            refraction-strength 6.0
+            power-factor 3
+            refraction-power 1.2
+            glow-weight 0.001
+            edge-lighting 0.5
+            saturation 1.1
+            vibrancy 0.3
+            adaptive-dim 0.15
+            physical-refraction 0.5
+            lens-distortion 0
+            fringing 1.0
+        }
+    }
+}
+
+layer-rule {
+    match namespace="^shell-launchpad$"
+    background-effect {
+        blur true
+        xray true
+    }
+}

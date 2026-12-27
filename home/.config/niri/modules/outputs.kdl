@@ -1,0 +1,32 @@
+// Adapted: the upstream rice hardcoded `HDMI-A-1` at 1920x1080@75.002.
+// This machine has a Samsung Odyssey G5 on DP-2, driven by the RTX 4090.
+//
+// `niri msg outputs` reports 164.983 as the current/preferred mode. The panel
+// also exposes 179.952 (the 180Hz overclock bin) — swap the mode line if you
+// want it, but 165 is the safe native default.
+//
+// VRR is deliberately off: niri reports "Variable refresh rate: not supported"
+// for this panel over DP.
+//
+// ─── HEADS UP: nwg-displays (Mod+P) CONFLICTS WITH THIS FILE ──────────────
+// nwg-displays does support niri (the Arch package description saying
+// "sway and Hyprland" is just stale). But when you hit Apply it:
+//   1. writes ~/.config/niri/monitor.kdl, and
+//   2. auto-appends `include "monitor.kdl"` to ~/.config/niri/config.kdl
+//
+// That leaves TWO `output "DP-1"` blocks in your config. Tested against this
+// niri build: it does NOT error — `niri validate` says "config is valid" and
+// one block silently wins. So the symptom is a confusing one: you change the
+// resolution in the GUI and either nothing happens, or this file's setting
+// quietly loses.
+//
+// If you start managing displays with nwg-displays, delete the
+// `include "modules/outputs.kdl"` line from config.kdl and let monitor.kdl own
+// it. Don't keep both.
+
+output "DP-1" {
+    mode "2560x1440@179.952"
+    scale 1
+    transform "normal"
+    position x=0 y=0
+}

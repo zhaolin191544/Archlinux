@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""glass-spotlight — macOS Spotlight 风格启动器（liquid glass）.
+
+Mod+Space 呼出（niri binds.kdl）。玻璃由合成器渲染：
+niri layer-rule namespace="glass-spotlight"（modules/effects.kdl），
+所以本程序的背景只是一层淡淡的 tint —— CSS 画不透明就吃不到玻璃。
+
+行为对齐 macOS Spotlight：
+  空查询 = 只有一条搜索横条；输入后向下长出结果列表；
+  ↑/↓ 选择、Enter 打开、Esc 收起、再按 Mod+Space 收起；
+  常用应用按使用频率排前（~/.cache/glass-spotlight.json）。
+
+结果来源：
+  应用      .desktop（Gio.AppInfo），匹配名称/关键词/命令名/首字母
+  计算器    查询像算式就现场算（ast 白名单，Enter 复制结果）
+  网页      任何查询都兜底「在 Google 搜索」；像 URL 就直接打开
+"""
+
+import ast
+import ctypes
+import json
+import math
+import operator
+import os
+import re
+import subprocess
+import sys
+
+ctypes.CDLL("libgtk4-layer-shell.so.0", mode=os.RTLD_LAZY | os.RTLD_GLOBAL)
+# GTK 4.22 Vulkan 渲染器在 NVIDIA + layer-shell 上会碎屏，强制 GL（同 glass-panel）。
+os.environ.setdefault("GSK_RENDERER", "gl")
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import (  # noqa: E402
+    Gdk,
+    Gio,
+    GLib,
+    Gtk,
+    Gtk4LayerShell as LayerShell,
+)
+
+MATUGEN_CSS = os.path.expanduser("~/.config/waybar/colors.css")
+FRECENCY = os.path.expanduser("~/.cache/glass-spotlight.json")
+WIDTH = 640
+MAX_ROWS = 8
+
+
+def load_palette():
+    pal = {"background": "#1a120e", "primary": "#ffb68c"}
+    try:
+        with open(MATUGEN_CSS) as f:
+            for m in re.finditer(r"@define-color\s+(\w+)\s+(#[0-9a-fA-F]{6})", f.read()):
+                pal[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return pal
+
+
+def rgba(hexcolor, alpha):
+    r, g, b = (int(hexcolor[i : i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+def build_css(p):
+    fg = "#ffffff"
+    accent = p["primary"]
+    return f"""
+    window {{ background: transparent; }}
+    .spot-root {{
+        background: {rgba(p['background'], 0.45)};
+        border-radius: 26px;
+        border: 1px solid {rgba(fg, 0.30)};
+    }}
+    .spot-entry-row {{ padding: 14px 20px; }}
+    .spot-icon {{
+        color: {rgba(fg, 0.75)};
+        font-size: 22px;
+        font-family: "Symbols Nerd Font Mono", "JetBrainsMono Nerd Font";
+    }}
+    entry.spot-entry, entry.spot-entry:focus {{
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        outline: none;
+        color: {fg};
+        font-size: 21px;
+        font-weight: 400;
+        caret-color: {accent};
+        padding: 0;
+        min-height: 30px;
+    }}
+    entry.spot-entry placeholder {{ color: {rgba(fg, 0.40)}; }}
+    .spot-sep {{ background: {rgba(fg, 0.16)}; min-height: 1px; }}
+    .spot-list {{ background: transparent; padding: 8px; }}
+    .spot-list row {{
+        border-radius: 14px;
+        padding: 8px 12px;
+        background: transparent;
+        transition: background 0.1s ease;
+    }}
+    .spot-list row:selected {{ background: {rgba(accent, 0.90)}; }}
+    .spot-name {{ color: {fg}; font-size: 15px; }}
+    .spot-sub {{ color: {rgba(fg, 0.55)}; font-size: 12px; }}
+    row:selected .spot-name {{ color: rgba(0,0,0,0.88); font-weight: 600; }}
+    row:selected .spot-sub {{ color: rgba(0,0,0,0.55); }}
+    .spot-kind {{
+        color: {rgba(fg, 0.45)};
+        font-size: 11px;
+    }}
+    row:selected .spot-kind {{ color: rgba(0,0,0,0.45); }}
+    .spot-calc {{ color: {fg}; font-size: 26px; font-weight: 300; }}
+    row:selected .spot-calc {{ color: rgba(0,0,0,0.88); }}
+    .spot-glyph {{
+        font-family: "Symbols Nerd Font Mono", "JetBrainsMono Nerd Font";
+        font-size: 22px;
+        color: {fg};
+    }}
+    row:selected .spot-glyph {{ color: rgba(0,0,0,0.80); }}
+    scrollbar {{ opacity: 0; }}
+    """
+
+
+# ─── 计算器（ast 白名单求值）──────────────────────────────────────────────
+
+_OPS = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod, ast.Pow: operator.pow,
+    ast.USub: operator.neg, ast.UAdd: operator.pos,
+}
+_FUNCS = {
+    "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
+    "log": math.log, "log2": math.log2, "log10": math.log10, "abs": abs,
+    "round": round, "pi": math.pi, "e": math.e,
+}
+
+
+def _eval_node(node):
+    if isinstance(node, ast.Expression):
+        return _eval_node(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+        return _OPS[type(node.op)](_eval_node(node.left), _eval_node(node.right))
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
+        return _OPS[type(node.op)](_eval_node(node.operand))
+    if isinstance(node, ast.Name) and node.id in _FUNCS and not callable(_FUNCS[node.id]):
+        return _FUNCS[node.id]
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in _FUNCS
+        and callable(_FUNCS[node.func.id])
+    ):
+        return _FUNCS[node.func.id](*[_eval_node(a) for a in node.args])
+    raise ValueError
+
+
+def try_calc(q):
+    q = q.replace("×", "*").replace("÷", "/").replace("−", "-").replace("^", "**")
+    if not re.fullmatch(r"[\d\s\.\+\-\*\/\%\(\)a-z,]*", q):
+        return None
+    if not re.search(r"\d", q) or not re.search(r"[\+\-\*\/\%\(]|sqrt|sin|cos|tan|log", q):
+        return None
+    try:
+        v = _eval_node(ast.parse(q, mode="eval"))
+    except Exception:
+        return None
+    if isinstance(v, float):
+        s = f"{v:.10g}"
+    else:
+        s = str(v)
+    return s
+
+
+URL_RE = re.compile(r"^(https?://\S+|[\w-]+(\.[\w-]+)+(/\S*)?)$")
+
+
+# ─── 应用索引 ─────────────────────────────────────────────────────────────
+
+
+def load_frecency():
+    try:
+        with open(FRECENCY) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def bump_frecency(app_id):
+    d = load_frecency()
+    d[app_id] = d.get(app_id, 0) + 1
+    try:
+        with open(FRECENCY, "w") as f:
+            json.dump(d, f)
+    except OSError:
+        pass
+
+
+class AppIndex:
+    def __init__(self):
+        self.apps = []
+        self.reload()
+
+    def reload(self):
+        self.apps = []
+        for app in Gio.AppInfo.get_all():
+            if not app.should_show():
+                continue
+            name = app.get_display_name() or ""
+            keywords = []
+            if isinstance(app, Gio.DesktopAppInfo):
+                keywords = list(app.get_keywords() or [])
+                gen = app.get_generic_name()
+                if gen:
+                    keywords.append(gen)
+            exe = os.path.basename(app.get_executable() or "")
+            hay = [name.lower(), exe.lower()] + [k.lower() for k in keywords]
+            initials = "".join(w[0] for w in re.split(r"[\s\-_]+", name.lower()) if w)
+            self.apps.append((app, name, hay, initials))
+
+    def search(self, q, frec):
+        q = q.lower().strip()
+        out = []
+        for app, name, hay, initials in self.apps:
+            score = None
+            for h in hay:
+                if not h:
+                    continue
+                if h.startswith(q):
+                    score = 0
+                    break
+                for w in re.split(r"[\s\-_]+", h):
+                    if w.startswith(q):
+                        score = 1
+                        break
+                if score is not None:
+                    break
+                if q in h:
+                    score = 2
+                    break
+            if score is None and len(q) >= 2 and initials.startswith(q):
+                score = 3
+            if score is not None:
+                out.append((score, -frec.get(app.get_id(), 0), name, app))
+        out.sort(key=lambda t: (t[0], t[1], t[2]))
+        return [t[3] for t in out]
+
+
+# ─── 应用 ─────────────────────────────────────────────────────────────────
+
+
+class Spotlight(Gtk.Application):
+    def __init__(self):
+        super().__init__(
+            application_id="dev.lovewei.GlassSpotlight",
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
+        self.win = None
+        self.started = False
+        self.provider = Gtk.CssProvider()
+        self.index = AppIndex()
+
+    def do_command_line(self, cmdline):
+        if not self.started:
+            self.started = True
+            self.hold()
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(),
+                self.provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+        if self.win is not None:
+            self.close_panel()  # 再按一次 Mod+Space = 收起
+        else:
+            self.open_panel()
+        return 0
+
+    def close_panel(self):
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
+
+    def open_panel(self):
+        # 配色可能刚被 matugen 换过；应用列表也可能有新安装的 —— 都重读
+        self.provider.load_from_string(build_css(load_palette()))
+        self.index.reload()
+        self.frec = load_frecency()
+
+        win = Gtk.ApplicationWindow(application=self, default_width=WIDTH)
+        self.win = win
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "glass-spotlight")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        # 只锚 TOP：水平自动居中，竖直方向从 26% 屏高处开始（mac Spotlight 位）
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_margin(win, LayerShell.Edge.TOP, 300)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        root.add_css_class("spot-root")
+        win.set_child(root)
+
+        row = Gtk.Box(spacing=14)
+        row.add_css_class("spot-entry-row")
+        ic = Gtk.Label(label="󰍉")
+        ic.add_css_class("spot-icon")
+        row.append(ic)
+        self.entry = Gtk.Entry(
+            hexpand=True, placeholder_text="Spotlight 搜索",
+        )
+        self.entry.add_css_class("spot-entry")
+        self.entry.connect("changed", self.on_changed)
+        self.entry.connect("activate", lambda *_: self.activate_selected())
+        row.append(self.entry)
+        root.append(row)
+
+        self.sep = Gtk.Separator()
+        self.sep.add_css_class("spot-sep")
+        self.sep.set_visible(False)
+        root.append(self.sep)
+
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.list.add_css_class("spot-list")
+        self.list.connect("row-activated", lambda lb, r: self.run_row(r))
+        self.scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            propagate_natural_height=True,
+            max_content_height=470,
+        )
+        self.scroll.set_child(self.list)
+        self.scroll.set_visible(False)
+        root.append(self.scroll)
+
+        # Esc 收起；↑/↓ 在 entry 里直接换选中项（焦点始终留在输入框）
+        key = Gtk.EventControllerKey()
+        key.connect("key-pressed", self.on_key)
+        win.add_controller(key)
+
+        win.present()
+        self.entry.grab_focus()
+
+    # ── 结果构建 ─────────────────────────────────────────────────────────
+    def clear_list(self):
+        while (r := self.list.get_first_child()) is not None:
+            self.list.remove(r)
+
+    def make_row(self, widget, action, kind):
+        r = Gtk.ListBoxRow()
+        r.set_child(widget)
+        r.action = action
+        box = widget
+        if kind:
+            k = Gtk.Label(label=kind, halign=Gtk.Align.END, hexpand=True)
+            k.add_css_class("spot-kind")
+            box.append(k)
+        return r
+
+    def on_changed(self, entry):
+        q = entry.get_text().strip()
+        self.clear_list()
+        if not q:
+            self.sep.set_visible(False)
+            self.scroll.set_visible(False)
+            return
+
+        rows = []
+
+        calc = try_calc(q)
+        if calc is not None:
+            box = Gtk.Box(spacing=14)
+            g = Gtk.Label(label="󰃬")
+            g.add_css_class("spot-glyph")
+            box.append(g)
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            res = Gtk.Label(label=f"= {calc}", xalign=0)
+            res.add_css_class("spot-calc")
+            sub = Gtk.Label(label="Enter 复制结果", xalign=0)
+            sub.add_css_class("spot-sub")
+            v.append(res)
+            v.append(sub)
+            box.append(v)
+            rows.append(self.make_row(box, ("copy", calc), "计算器"))
+
+        for app in self.index.search(q, self.frec)[:MAX_ROWS]:
+            box = Gtk.Box(spacing=14)
+            img = Gtk.Image(pixel_size=34)
+            icon = app.get_icon()
+            if icon:
+                img.set_from_gicon(icon)
+            else:
+                img.set_from_icon_name("application-x-executable")
+            box.append(img)
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+            nm = Gtk.Label(label=app.get_display_name(), xalign=0)
+            nm.add_css_class("spot-name")
+            v.append(nm)
+            desc = app.get_description() if hasattr(app, "get_description") else None
+            if desc:
+                d = Gtk.Label(label=desc, xalign=0, ellipsize=3, max_width_chars=48)
+                d.add_css_class("spot-sub")
+                v.append(d)
+            box.append(v)
+            rows.append(self.make_row(box, ("app", app), "应用程序"))
+
+        if URL_RE.match(q):
+            url = q if q.startswith("http") else "https://" + q
+            box = Gtk.Box(spacing=14)
+            g = Gtk.Label(label="󰖟")
+            g.add_css_class("spot-glyph")
+            box.append(g)
+            nm = Gtk.Label(label=f"打开 {url}", xalign=0, ellipsize=3)
+            nm.add_css_class("spot-name")
+            box.append(nm)
+            rows.append(self.make_row(box, ("open", url), "网址"))
+
+        box = Gtk.Box(spacing=14)
+        g = Gtk.Label(label="󰊯")
+        g.add_css_class("spot-glyph")
+        box.append(g)
+        nm = Gtk.Label(label=f"在 Google 搜索“{q}”", xalign=0, ellipsize=3)
+        nm.add_css_class("spot-name")
+        box.append(nm)
+        import urllib.parse
+        rows.append(
+            self.make_row(
+                box,
+                ("open", "https://www.google.com/search?q=" + urllib.parse.quote(q)),
+                "网页搜索",
+            )
+        )
+
+        for r in rows:
+            self.list.append(r)
+        self.sep.set_visible(True)
+        self.scroll.set_visible(True)
+        if rows:
+            self.list.select_row(rows[0])
+
+    # ── 键盘 / 执行 ──────────────────────────────────────────────────────
+    def on_key(self, ctrl, keyval, keycode, state):
+        if keyval == Gdk.KEY_Escape:
+            self.close_panel()
+            return True
+        if keyval in (Gdk.KEY_Down, Gdk.KEY_Up):
+            sel = self.list.get_selected_row()
+            idx = sel.get_index() if sel else -1
+            idx += 1 if keyval == Gdk.KEY_Down else -1
+            row = self.list.get_row_at_index(max(idx, 0))
+            if row:
+                self.list.select_row(row)
+                row.grab_focus()      # 让 ScrolledWindow 跟着滚
+                self.entry.grab_focus()
+                self.entry.set_position(-1)
+            return True
+        return False
+
+    def activate_selected(self):
+        row = self.list.get_selected_row()
+        if row:
+            self.run_row(row)
+
+    def run_row(self, row):
+        kind, arg = row.action
+        if kind == "app":
+            bump_frecency(arg.get_id())
+            try:
+                arg.launch([], None)
+            except GLib.Error:
+                pass
+        elif kind == "open":
+            subprocess.Popen(
+                ["xdg-open", arg],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        elif kind == "copy":
+            subprocess.run(["wl-copy", arg], check=False)
+        self.close_panel()
+
+
+if __name__ == "__main__":
+    sys.exit(Spotlight().run(sys.argv))

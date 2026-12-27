@@ -1,0 +1,39 @@
+# mako — adapted from ae7er/dotfiles.
+# Glass comes from niri (modules/effects.kdl -> layer-rule
+# namespace="^notifications$") + the alpha'd background in ./colors.
+
+# Adapted: upstream used JetBrainsMono Nerd Font — a monospace font for prose
+# notifications. Rubik is the rice's UI font (waybar/fuzzel use it), so this
+# keeps the desktop typographically consistent.
+font=Maple Mono NF CN 11
+
+include=~/.config/mako/colors
+
+on-button-middle=dismiss-all
+# Upstream 2500ms is brisk for reading a full notification; 5s is closer to
+# macOS's banner dwell time.
+default-timeout=5000
+max-icon-size=48
+
+# Rounded to match the window radius (niri geometry-corner-radius 12).
+border-radius=14
+border-size=1
+padding=14
+margin=10
+anchor=top-right
+
+[mode=do-not-disturb]
+invisible=1
+
+[app-name=wp-vol]
+layer=overlay
+history=0
+anchor=top-center
+# Group all volume notifications together
+group-by=app-name
+# Hide the group-index
+format=<b>%s</b>\n%b
+
+[app-name=wp-vol group-index=0]
+# Force initial volume notification to be visible
+invisible=0

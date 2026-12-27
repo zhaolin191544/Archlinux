@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Build a copy of the niri config that stock niri can load.
+
+Usage: make-fallback [SRC] [DST]
+
+Stock niri rejects the liquid-glass blocks of niri-glass, so they are removed.
+DST is only replaced once the new copy validates. NIRI_BIN overrides the niri
+used for validation.
+"""
+import ctypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# Comments and strings are matched whole so that braces and names inside them
+# are ignored.
+TOKEN = re.compile(r'''
+      //[^\n]*
+    | (?P<comment>/\*)
+    | r(?P<hashes>\#*)".*?"(?P=hashes)
+    | "(?:\\.|[^"\\])*"
+    | (?P<open>\{)
+    | (?P<close>\})
+    | (?P<glass>(?:/-\s*|(?<![\w-]))liquid-glass(?=\s*\{))
+''', re.VERBOSE | re.DOTALL)
+COMMENT_MARK = re.compile(r"/\*|\*/")
+
+AT_FDCWD = -100
+RENAME_EXCHANGE = 2
+
+
+def comment_end(text, pos):
+    """Return the end of the (nestable) block comment whose body starts at pos."""
+    depth = 1
+    for mark in COMMENT_MARK.finditer(text, pos):
+        depth += 1 if mark[0] == "/*" else -1
+        if depth == 0:
+            return mark.end()
+    return len(text)
+
+
+def strip_glass(text):
+    kept, copied, pos = [], 0, 0
+    start, depth = None, 0
+    while match := TOKEN.search(text, pos):
+        pos = match.end()
+        if match["comment"]:
+            pos = comment_end(text, pos)
+        elif match["glass"] and start is None:
+            start = match.start()
+        elif start is not None and match["open"]:
+            depth += 1
+        elif start is not None and match["close"]:
+            depth -= 1
+            if depth == 0:
+                kept.append(text[copied:start])
+                copied, start = pos, None
+    # An unclosed block stays in place and fails validation.
+    kept.append(text[copied:])
+    return "".join(kept)
+
+
+def exchange(a, b):
+    """Atomically swap two paths, so that neither is ever missing."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(AT_FDCWD, os.fsencode(a), AT_FDCWD, os.fsencode(b),
+                      RENAME_EXCHANGE):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(b))
+
+
+def build(src, dst):
+    real_src, real_dst = src.resolve(), dst.resolve()
+    if real_src.is_relative_to(real_dst) or real_dst.is_relative_to(real_src):
+        sys.exit(f"make-fallback: {src} and {dst} overlap")
+    # DST gets deleted, so only replace something that looks like our output.
+    if dst.is_symlink() or (dst.exists() and not (dst / "config.kdl").is_file()):
+        sys.exit(f"make-fallback: {dst} is not a niri config directory")
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{dst.name}.", dir=dst.parent))
+    try:
+        # Symlinks are followed: rewriting a copied link would edit the source.
+        shutil.copytree(src, tmp, dirs_exist_ok=True)
+        # Only niri-glass knows these rules; the include for them is optional.
+        (tmp / "traffic-lights.kdl").unlink(missing_ok=True)
+        for path in tmp.rglob("*.kdl"):
+            path.write_bytes(os.fsencode(strip_glass(os.fsdecode(path.read_bytes()))))
+        niri = os.environ.get("NIRI_BIN", "/usr/bin/niri")
+        if subprocess.run([niri, "validate", "-c", tmp / "config.kdl"]).returncode:
+            sys.exit(f"make-fallback: validation failed, {dst} left unchanged")
+        if dst.exists():
+            exchange(tmp, dst)
+        else:
+            tmp.rename(dst)
+    finally:
+        # Holds the previous DST after a successful exchange.
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) > 2:
+        sys.exit(__doc__)
+    defaults = ["~/.config/niri", "~/.config/niri-fallback"]
+    src, dst = (Path(p).expanduser() for p in args + defaults[len(args):])
+    try:
+        build(src, dst)
+    except (OSError, shutil.Error) as error:
+        sys.exit(f"make-fallback: {error}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,13 @@
+# Terminal and bennu: their glass keeps the wallpaper tint, always dark.
+# Run by ~/.config/quickshell/desktop/tools/desktop-theme.
+[config]
+
+[templates.kitty]
+input_path = '~/.config/matugen/templates/kitty.conf'
+output_path = '~/.config/kitty/colors.conf'
+post_hook = 'pkill -SIGUSR1 kitty || true'
+
+# Bennu 只吃底色 / 文字色 / 强调色。换壁纸时和 waybar 一起重写。
+[templates.bennu]
+input_path = '/usr/share/bennu/matugen/bennu-colors.toml'
+output_path = '~/.config/bennu/matugen.toml'

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=代码编辑器
+GenericName=Neovim
+Comment=液态玻璃窗口里的 Neovim
+Keywords=nvim;neovim;vim;editor;code;
+Exec=@HOME@/.config/quickshell/desktop/tools/glass-editor %F
+Icon=@HOME@/.config/quickshell/desktop/shell/icons/dock/neovim.png
+Terminal=false
+Categories=Development;TextEditor;
+StartupWMClass=glass-editor

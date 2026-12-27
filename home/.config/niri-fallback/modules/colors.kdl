@@ -1,0 +1,14 @@
+layout {
+    background-color "#1c1c1e"
+
+    // Border colors carry an explicit alpha suffix. Upstream used `primary` at
+    // full opacity, which lands on a saturated accent (#9bcbfb for the current
+    // wallpaper) — that reads as UI chrome, not as an edge. The reference look
+    // has the border as a faint light line catching the wallpaper, so:
+    // on_surface at ~40%, and an inactive edge dim enough to recede.
+    border {
+        active-color "#f5f5f766"
+        inactive-color "#48484a59"
+        urgent-color "#ffb4ab"
+    }
+}

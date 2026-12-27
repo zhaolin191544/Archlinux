@@ -1,0 +1,27 @@
+#!/bin/sh
+# 截图 → satty 标注 → 存到 ~/Pictures/Screenshots（编辑器里 Ctrl+S 存盘 / Ctrl+C 复制）。
+# 用法: shot [region|full]   默认 region（框选）。dock 图标：左键 region，右键 full。
+DIR="$HOME/Pictures/Screenshots"
+OUT="$DIR/Screenshot_$(date +%Y-%m-%d_%H-%M-%S).png"
+mkdir -p "$DIR"
+
+# 缺依赖时给个通知而不是静默失败
+for b in grim slurp satty; do
+    command -v "$b" >/dev/null 2>&1 || {
+        notify-send -a 截图 "截图工具未安装" "请先安装：sudo pacman -S grim slurp satty" 2>/dev/null
+        exit 1
+    }
+done
+
+case "${1:-region}" in
+    full)
+        grim - | satty --filename - --output-filename "$OUT" \
+            --copy-command wl-copy --early-exit
+        ;;
+    *)
+        geo=$(slurp) || exit 0          # 按 Esc 取消框选 → 静默退出
+        [ -n "$geo" ] || exit 0
+        grim -g "$geo" - | satty --filename - --output-filename "$OUT" \
+            --copy-command wl-copy --early-exit
+        ;;
+esac

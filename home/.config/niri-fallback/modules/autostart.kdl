@@ -1,0 +1,32 @@
+// Adapted autostart.
+//
+// The big one: upstream spawns `swww-daemon`. That binary NO LONGER EXISTS.
+// swww was renamed to `awww` and moved into the official Arch repos
+// (extra/awww). The package still declares provides/replaces=swww, so a
+// `pacman -S swww` resolves — but it installs binaries named `awww` and
+// `awww-daemon`. Copying upstream verbatim gives you a wallpaper daemon that
+// silently never starts, and then matugen appears to "do nothing".
+
+spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
+// The menu bar, Dock and panels and notifications are the systemd user service
+// desktop-shell (~/.config/quickshell/desktop); waybar and mako take over if it
+// keeps failing.
+spawn-at-startup "awww-daemon"
+spawn-at-startup "hypridle"
+
+// Chinese input. Must be -d (daemonize); fcitx5 without it blocks startup.
+spawn-at-startup "fcitx5" "-d" "--replace"
+
+// Clipboard history (Mod+B to browse).
+spawn-sh-at-startup "wl-paste --type text --watch cliphist store"
+spawn-sh-at-startup "wl-paste --type image --watch cliphist store"
+
+// XDG autostart entries + USB auto-mount tray.
+spawn-sh-at-startup "dex -a"
+spawn-sh-at-startup "udiskie --tray"
+
+
+// Restore the last wallpaper on login, otherwise you get niri's flat
+// background-color until you manually pick one. `awww img` needs the daemon up,
+// hence the retry-ish sleep.
+spawn-sh-at-startup "sleep 1; awww restore 2>/dev/null || true"

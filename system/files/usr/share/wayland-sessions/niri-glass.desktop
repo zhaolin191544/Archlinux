@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Niri (Liquid Glass)
+Comment=Niri with liquid-glass background effect
+Exec=/usr/local/bin/niri-glass-session
+Type=WaylandSession
+DesktopNames=niri

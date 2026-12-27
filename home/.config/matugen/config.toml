@@ -1,0 +1,91 @@
+# matugen — adapted from ae7er/dotfiles for this machine.
+#
+# Removed upstream templates for software that isn't installed here. matugen
+# ABORTS THE WHOLE RUN on a template whose output directory doesn't exist, so
+# leaving these in means "Mod+Q does nothing" with a confusing error:
+#   - discord    -> vesktop not installed
+#   - zenUserChrome / zenUserContent -> Zen browser not installed (you use Chrome)
+#   - vscode     -> hyprluna VSCode extension not installed
+#   - pywalfox   -> not installed
+#
+# Also removed: the [templates.shell] post_hook ran
+#   `openrgb -c $primary_stripped &`
+# on every wallpaper change. OpenRGB isn't installed here, and upstream's own
+# git log has a commit "Fix delayed theme applying because of OpenRGB" — that
+# hook was already a known source of stalls. The template itself is kept
+# (it exports colors for wppicker), just without the hook.
+
+[config.wallpaper]
+# CRITICAL ADAPTATION: upstream used `swww`. That binary no longer exists —
+# swww was renamed to `awww` and moved to extra/awww. The package still
+# provides/replaces `swww` so installing resolves fine, but the shipped
+# binaries are `awww` / `awww-daemon`. With the old name here, every wallpaper
+# pick fails silently.
+#
+# SECOND ADAPTATION: matugen 4.x dropped the `arguments` array. It still parses
+# it, prints a deprecation warning, exits 0 — and never sets the wallpaper. The
+# exit 0 is why the failure is invisible: the Mod+Q bind pipes through `xargs`,
+# which sees success and stays quiet. The image goes to `command` via {{ image }}.
+command = "awww img {{ image }} --transition-type center --transition-fps 60"
+set = true
+
+[templates.btop]
+input_path = '~/.config/matugen/templates/btop.theme'
+output_path = '~/.config/btop/themes/matugen.theme'
+post_hook = 'pkill -SIGUSR2 btop || true'
+
+[templates.cava]
+input_path = '~/.config/matugen/templates/cava.ini'
+output_path = '~/.config/cava/themes/matugen'
+post_hook = 'pkill -USR1 cava || true'
+
+[templates.fuzzel]
+input_path = '~/.config/matugen/templates/fuzzel.ini'
+output_path = '~/.config/fuzzel/colors.ini'
+
+[templates.gtk3]
+input_path = '~/.config/matugen/templates/gtk.css'
+output_path = '~/.config/gtk-3.0/gtk.css'
+
+[templates.gtk4]
+input_path = '~/.config/matugen/templates/gtk.css'
+output_path = '~/.config/gtk-4.0/gtk.css'
+
+[templates.hypr]
+input_path = '~/.config/matugen/templates/hypr.conf'
+output_path = '~/.config/hypr/colors.conf'
+
+
+[templates.mako]
+input_path = '~/.config/matugen/templates/mako'
+output_path = '~/.config/mako/colors'
+post_hook = 'makoctl reload || true'
+
+[templates.niri]
+input_path = '~/.config/matugen/templates/niri.kdl'
+output_path = '~/.config/niri/modules/colors.kdl'
+post_hook = 'niri msg action load-config-file'
+
+[templates.qt5ct]
+input_path = '~/.config/matugen/templates/qtct.conf'
+output_path = '~/.config/qt5ct/colors/matugen.conf'
+
+[templates.qt6ct]
+input_path = '~/.config/matugen/templates/qtct.conf'
+output_path = '~/.config/qt6ct/colors/matugen.conf'
+
+[templates.shell]
+input_path = '~/.config/matugen/templates/colors.sh'
+output_path = '~/.cache/matugen.sh'
+
+[templates.waybar]
+input_path = '~/.config/matugen/templates/waybar.css'
+output_path = '~/.config/waybar/colors.css'
+post_hook = 'pkill -SIGUSR2 waybar || true'
+
+# fcitx5 候选框主题（matugen-glass）：换壁纸时重新生成贴图和 theme.conf。
+[templates.fcitx5theme]
+input_path = '~/.config/matugen/templates/fcitx5-colors.env'
+output_path = '~/.local/share/fcitx5/themes/matugen-glass/colors.env'
+post_hook = 'python3 ~/.local/share/fcitx5/themes/matugen-glass/gen.py && fcitx5-remote -r || true'
+

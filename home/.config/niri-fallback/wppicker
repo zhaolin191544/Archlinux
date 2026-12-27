@@ -1,0 +1,12 @@
+#!/bin/sh
+
+source ~/.cache/matugen.sh
+
+export NSXIV_BG=$surface
+export NSXIV_FG=$on_surface
+export NSXIV_MARK_COLOR=$outline_variant
+export NSXIV_BAR_BG=$surface_container_high
+export NSXIV_BAR_FG=$on_surface
+export NSXIV_FONT=SF Pro
+
+nsxiv -ot $@

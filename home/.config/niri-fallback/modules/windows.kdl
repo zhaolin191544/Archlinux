@@ -1,0 +1,61 @@
+// Window rules. Glass/blur rules live in modules/effects.kdl.
+
+recent-windows {
+    on
+}
+
+// Rounded corners everywhere — the macOS tell. clip-to-geometry makes the
+// window contents actually respect the radius instead of poking out square.
+window-rule {
+    geometry-corner-radius 16
+    clip-to-geometry true
+}
+
+// Unfocused windows stay opaque; only their shadow recedes.
+window-rule {
+    match is-active=false
+    shadow {
+        softness 16
+        spread 1
+        offset x=0 y=3
+        color "#00000033"
+    }
+}
+
+// Float the things that are dialogs pretending to be windows.
+window-rule {
+    match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+    match app-id="^Nsxiv$"
+    match app-id="^nsxiv$"
+    match app-id=r#"^org\.gnome\.Nautilus$"# title="^(Preferences|Properties)"
+    match app-id="^pavucontrol$"
+    match app-id=r#"^\.blueman-manager-wrapped$"#
+    match app-id="^nwg-displays$"
+    match app-id="^nwg-look$"
+    match app-id="^bennu-filechooser$"
+    open-floating true
+}
+
+// System utilities open floating and centered — these are inspectors, not
+// things you tile a workspace around. macOS treats them the same way.
+window-rule {
+    match app-id=r#"^io\.missioncenter\.MissionCenter$"#
+    match app-id=r#"^org\.gnome\.Settings$"#
+    match app-id="^system-update$"
+    open-floating true
+    default-column-width { proportion 0.6; }
+    default-window-height { proportion 0.8; }
+}
+
+// Password managers must never leak into a screen recording.
+window-rule {
+    match app-id=r#"^org\.keepassxc\.KeePassXC$"#
+    match app-id=r#"^org\.gnome\.World\.Secrets$"#
+
+    block-out-from "screen-capture"
+}
+
+// Note: no explicit fullscreen rule needed — niri already drops the corner
+// radius for fullscreen windows on its own. (There's no `is-fullscreen` match
+// predicate anyway; niri only exposes is-active / is-focused / is-floating /
+// at-startup.)

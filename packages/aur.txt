@@ -1,0 +1,14 @@
+apple-fonts
+apple_cursor
+bennu-bin
+brave-bin
+clash-verge-rev-bin
+claude-desktop
+google-chrome
+maplemono-nf-cn
+spotify
+typora
+visual-studio-code-bin
+wechat-bin
+whitesur-icon-theme
+zplug

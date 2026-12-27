@@ -1,0 +1,102 @@
+// Glass for the Quickshell desktop (~/.config/quickshell/desktop/shell).
+// The menu bar touches the screen edges, so it is only blurred.
+layer-rule {
+    match namespace="^shell-bar$"
+    background-effect {
+        blur true
+        xray true
+    }
+}
+
+layer-rule {
+    match namespace="^shell-dock$"
+    geometry-corner-radius 24
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+layer-rule {
+    match namespace="^shell-panel$"
+    geometry-corner-radius 20
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+layer-rule {
+    match namespace="^shell-osd$"
+    geometry-corner-radius 24
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+layer-rule {
+    match namespace="^shell-notification$"
+    geometry-corner-radius 20
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+layer-rule {
+    match namespace="^shell-spotlight$"
+    geometry-corner-radius 30
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+layer-rule {
+    match namespace="^shell-launchpad$"
+    background-effect {
+        blur true
+        xray true
+    }
+}

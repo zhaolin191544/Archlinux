@@ -1,0 +1,190 @@
+// -*- mode: jsonc -*-
+// waybar — macOS menu bar. Full-width, 32px, no island/pills.
+{
+  "layer": "top",
+  "position": "top",
+  "height": 32,
+  "spacing": 0,
+  "margin-top": 6,
+  "margin-left": 10,
+  "margin-right": 10,
+
+  "modules-left": ["custom/apple", "custom/appname", "niri/workspaces"],
+  "modules-center": [],
+  "modules-right": [
+    "custom/nowplaying",
+    "tray",
+    "group/controlcenter",
+    "network",
+    "wireplumber",
+    "custom/weather",
+    "clock"
+  ],
+
+  "custom/apple": {
+    "format": "󰀵",
+    "tooltip": false,
+    "menu": "on-click",
+    "menu-file": "@HOME@/.config/waybar/apple-menu.xml",
+    "menu-actions": {
+      "about": "missioncenter",
+      "settings": "env XDG_CURRENT_DESKTOP=GNOME gnome-control-center",
+      "sleep": "systemctl suspend",
+      "restart": "systemctl reboot",
+      "shutdown": "systemctl poweroff",
+      "logout": "niri msg action quit --skip-confirmation"
+    }
+  },
+
+  "custom/appname": {
+    "exec": "@HOME@/.config/waybar/scripts/appname.py",
+    "return-type": "json",
+    "format": "{text}",
+    "tooltip": false,
+    "escape": true
+  },
+
+  "niri/workspaces": {
+    "format": "{icon}",
+    "format-icons": {
+      "active": "●",
+      "default": "○"
+    }
+  },
+
+  "custom/nowplaying": {
+    "return-type": "json",
+    "exec": "@HOME@/.config/waybar/scripts/nowplaying.py",
+    "format": "{icon} {text}",
+    "format-icons": {
+      "spotify": "󰓇",
+      "firefox": "󰈹",
+      "chrome": "󰊯",
+      "chromium": "󰊯",
+      "brave": "󰖟",
+      "mpv": "󰐹",
+      "default": "󰝚"
+    },
+    "on-click": "@HOME@/.local/bin/glass-panel media",
+    "on-click-middle": "@HOME@/.config/waybar/scripts/nowplaying.py toggle",
+    "on-scroll-up": "@HOME@/.config/waybar/scripts/nowplaying.py next",
+    "on-scroll-down": "@HOME@/.config/waybar/scripts/nowplaying.py prev",
+    "escape": false,
+    "tooltip": false
+  },
+
+  "custom/weather": {
+    "return-type": "json",
+    "exec": "@HOME@/.config/waybar/scripts/weather.py",
+    "interval": 900,
+    "signal": 9,
+    "on-click": "@HOME@/.local/bin/glass-panel weather",
+    "on-click-right": "pkill -SIGRTMIN+9 waybar",
+    "tooltip": false
+  },
+
+  "group/controlcenter": {
+    "orientation": "horizontal",
+    "drawer": {
+      "transition-duration": 240,
+      "transition-left-to-right": false,
+      "children-class": "control-item",
+      "click-to-reveal": true
+    },
+    "modules": [
+      "custom/controlcenter",
+      "cpu",
+      "memory",
+      "custom/gpu",
+      "custom/pacman",
+      "custom/mousebat",
+      "idle_inhibitor"
+    ]
+  },
+
+  "custom/controlcenter": {
+    "format": "",
+    "tooltip-format": "控制中心"
+  },
+
+  "cpu": {
+    "format": "󰻠 {usage}%",
+    "interval": 5,
+    "on-click": "kitty --class btop -e btop"
+  },
+
+  "memory": {
+    "format": "󰍛 {percentage}%",
+    "tooltip-format": "{used:0.1f}G / {total:0.1f}G",
+    "interval": 5,
+    "on-click": "kitty --class btop -e btop"
+  },
+
+  "custom/gpu": {
+    "format": "󰢮 {}%",
+    "exec": "nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null || echo",
+    "exec-if": "command -v nvidia-smi",
+    "interval": 5,
+    "tooltip": false
+  },
+
+  "custom/mousebat": {
+    "format": "󰍽 {}%",
+    "exec": "cat /sys/class/power_supply/hidpp_battery_0/capacity 2>/dev/null || echo",
+    "exec-if": "test -e /sys/class/power_supply/hidpp_battery_0/capacity",
+    "interval": 60,
+    "tooltip-format": "鼠标电量"
+  },
+
+  "idle_inhibitor": {
+    "format": "{icon}",
+    "format-icons": {
+      "activated": "󰈈",
+      "deactivated": "󰈉"
+    },
+    "tooltip-format-activated": "防止休眠",
+    "tooltip-format-deactivated": "允许休眠"
+  },
+
+  "custom/pacman": {
+    "format": "󰏖 {}",
+    "interval": 3600,
+    "exec": "checkupdates | wc -l",
+    "exec-if": "exit 0",
+    "on-click": "kitty --hold sh -c 'sudo pacman -Syu'; pkill -SIGRTMIN+8 waybar",
+    "signal": 8,
+    "tooltip-format": "待更新"
+  },
+
+  "wireplumber": {
+    "format": "{icon}",
+    "format-muted": "󰖁",
+    "format-icons": ["󰕿", "󰖀", "󰕾"],
+    "on-click": "pavucontrol",
+    "on-scroll-up": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 0.05+",
+    "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.05-"
+  },
+
+  "network": {
+    "format-wifi": "{icon}",
+    "format-ethernet": "󰈀",
+    "format-linked": "󰲝",
+    "format-disconnected": "󰤮",
+    "format-icons": ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"],
+    "tooltip-format": "{ifname} via {gwaddr}\nIP: {ipaddr}/{cidr}\n{essid}",
+    "on-click": "env XDG_CURRENT_DESKTOP=GNOME gnome-control-center network"
+  },
+
+  "clock": {
+    "format": "{:L%b%d日 周%a %H:%M}",
+    "locale": "zh_CN.UTF-8",
+    "on-click": "@HOME@/.local/bin/glass-panel clock",
+    "tooltip": false
+  },
+
+  "tray": {
+    "icon-size": 15,
+    "spacing": 10,
+    "show-passive-items": true
+  }
+}

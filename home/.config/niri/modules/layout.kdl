@@ -1,0 +1,54 @@
+// Adapted for a 27" 2560x1440 panel.
+// Upstream ran `gaps 3` — that was tuned for a 1080p screen. At 1440p it reads
+// as "windows are touching". Scaled up to breathe.
+
+prefer-no-csd
+
+layout {
+    gaps 10
+
+    center-focused-column "on-overflow"
+    always-center-single-column
+
+    // Mod+R cycles these. 0.25 in the mix means the classic Windows-style
+    // 1/4 + 1/4 + 1/2 split is two keypresses away; Mod+Ctrl+1..4 (binds.kdl)
+    // jumps straight to a width without cycling.
+    preset-column-widths {
+        proportion 0.25
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+    }
+
+    // A single window opens at half width rather than filling 2560px — a
+    // full-width terminal on this panel is unreadably wide.
+    default-column-width { proportion 0.5; }
+
+    focus-ring {
+        off
+    }
+
+    // The glass rim. Thin and bright-ish: on a blurred surface a hairline
+    // highlight is what sells the "pane of glass" edge. Colors come from
+    // modules/colors.kdl (matugen-generated).
+    border {
+        on
+        width 1.5
+    }
+
+    // Upstream had shadows off. With blur in play a soft shadow is what
+    // separates the glass from the wallpaper and gives it depth — this is the
+    // single biggest "does it look like macOS" lever.
+    shadow {
+        on
+        softness 30
+        spread 4
+        offset x=0 y=8
+        color "#00000055"
+    }
+
+    struts {
+        left 4
+        right 4
+    }
+}

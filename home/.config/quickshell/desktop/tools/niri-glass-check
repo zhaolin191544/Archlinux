@@ -1,0 +1,22 @@
+#!/bin/sh
+# Warn when niri-glass can no longer start because a library it links to is
+# gone, e.g. after a system update. Runs as root from a pacman hook.
+# Usage: niri-glass-check [BINARY]
+bin=${1:-/usr/local/bin/niri-glass}
+
+warn() {
+    printf 'niri-glass-check: %s\n' "$@" \
+        '现在不要注销或重启: niri-glass 会话可能无法启动。' >&2
+    exit 1
+}
+
+[ -f "$bin" ] || warn "找不到 $bin"
+
+# ldd reads the dependencies without running the program itself.
+out=$(LC_ALL=C ldd "$bin" 2>&1)
+status=$?
+# Covers both "lib => not found" and "version `X' not found".
+missing=$(printf '%s\n' "$out" | grep 'not found' | sed 's/^[[:space:]]*//; s/ => not found$//')
+
+[ -z "$missing" ] || warn "$bin 缺少以下库:" "$missing"
+[ "$status" -eq 0 ] || warn "无法检查 $bin: $out"

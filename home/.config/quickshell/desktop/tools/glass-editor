@@ -1,0 +1,3 @@
+#!/bin/sh
+# Neovim in its own glass window. Usage: glass-editor [FILE...]
+exec kitty --class glass-editor --title "代码编辑器" -o window_padding_width=10 -o font_size=13 -o text_fg_override_threshold=0 "$HOME/.local/bin/nvim" "$@"

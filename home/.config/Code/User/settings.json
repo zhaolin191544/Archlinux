@@ -1,0 +1,40 @@
+{
+    // 外观：跟随系统的深浅色
+    "window.autoDetectColorScheme": true,
+    "workbench.preferredDarkColorTheme": "Apple Dark",
+    "workbench.preferredLightColorTheme": "Apple Light",
+    "workbench.colorTheme": "Apple Dark",
+    "workbench.activityBar.location": "top",
+    "workbench.tree.indent": 14,
+    "workbench.tree.renderIndentGuides": "none",
+    "workbench.editor.tabSizing": "shrink",
+    "workbench.list.smoothScrolling": true,
+    "window.menuBarVisibility": "compact",
+
+    // 编辑器
+    "editor.fontFamily": "'Maple Mono NF CN', monospace",
+    "editor.fontSize": 15,
+    "editor.lineHeight": 1.65,
+    "editor.fontLigatures": true,
+    "editor.cursorBlinking": "smooth",
+    "editor.cursorSmoothCaretAnimation": "on",
+    "editor.cursorWidth": 2,
+    "editor.smoothScrolling": true,
+    "editor.minimap.enabled": false,
+    "editor.renderLineHighlight": "all",
+    "editor.guides.indentation": false,
+    "editor.bracketPairColorization.enabled": false,
+    "editor.overviewRulerBorder": false,
+    "editor.padding.top": 12,
+    "editor.stickyScroll.enabled": false,
+
+    // 下方面板的终端
+    "terminal.integrated.fontFamily": "'Maple Mono NF CN'",
+    "terminal.integrated.fontSize": 14,
+    "terminal.integrated.lineHeight": 1.25,
+    "terminal.integrated.cursorStyle": "line",
+    "terminal.integrated.cursorBlinking": true,
+    "terminal.integrated.smoothScrolling": true,
+    "terminal.integrated.shellIntegration.decorationsEnabled": "never",
+    "terminal.integrated.tabs.enabled": true
+}

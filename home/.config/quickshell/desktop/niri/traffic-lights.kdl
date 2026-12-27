@@ -1,0 +1,23 @@
+// The three round window buttons of macOS, drawn over the ones these programs
+// draw themselves. Needs the traffic-lights rule of our own niri-glass, so this
+// file is linked into ~/.config/niri by tools/traffic-lights at login.
+//
+// x, y: centre of the first button; spacing: distance to the next one.
+window-rule {
+    match app-id="^google-chrome$"
+    exclude title="^(画中画|Picture in picture)$"
+    traffic-lights x=16 y=20 spacing=32
+}
+window-rule {
+    match app-id="^com\\.microsoft\\.VSCode$"
+    traffic-lights x=16 y=17 spacing=32
+}
+window-rule {
+    match app-id="^org\\.telegram\\.desktop$"
+    exclude title="^TelegramDesktop$"
+    traffic-lights x=18 y=12 spacing=36
+}
+window-rule {
+    match app-id="^dev\\.zed\\.Zed$"
+    traffic-lights x=24 y=17 spacing=32
+}

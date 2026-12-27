@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Light/dark mode and wallpaper colours for the whole desktop.
+
+Usage: desktop-theme dark|light|toggle|status
+       desktop-theme wallpaper PATH
+
+Greys and the accent are fixed; matugen writes them into its templates. The
+terminal and bennu keep the wallpaper tint their glass was tuned for.
+"""
+import json, os, pathlib, re, subprocess, sys
+
+HOME = pathlib.Path.home()
+MATUGEN = HOME / ".config/matugen"
+STATE = HOME / ".local/state/desktop-theme/state.json"
+# name: (dark, light)
+COLOURS = {
+    **dict.fromkeys(("primary", "primary_fixed", "primary_fixed_dim", "source_color"), ("#0a84ff", "#007aff")),
+    **dict.fromkeys(("on_primary", "on_primary_fixed", "on_primary_container"), ("#ffffff", "#ffffff")),
+    "primary_container": ("#0a64c8", "#007aff"),
+    **dict.fromkeys(("background", "surface"), ("#1c1c1e", "#f5f5f7")),
+    "surface_dim": ("#1c1c1e", "#ececf0"),
+    "surface_bright": ("#3a3a3c", "#ffffff"),
+    "surface_container_lowest": ("#161618", "#ffffff"),
+    "surface_container_low": ("#242426", "#fafafc"),
+    "surface_container": ("#2c2c2e", "#ececf0"),
+    "surface_container_high": ("#363638", "#e5e5ea"),
+    "surface_container_highest": ("#3a3a3c", "#dcdce1"),
+    "surface_variant": ("#3a3a3c", "#e5e5ea"),
+    **dict.fromkeys(("on_background", "on_surface"), ("#f5f5f7", "#1d1d1f")),
+    **dict.fromkeys(("on_surface_variant", "secondary", "tertiary"), ("#a1a1a6", "#6e6e73")),
+    **dict.fromkeys(("on_secondary", "on_tertiary"), ("#1c1c1e", "#ffffff")),
+    "outline": ("#8e8e93", "#8e8e93"),
+    "outline_variant": ("#48484a", "#d1d1d6"),
+    "inverse_surface": ("#f5f5f7", "#1d1d1f"),
+    "inverse_on_surface": ("#1c1c1e", "#f5f5f7"),
+}
+
+
+def read_state():
+    try:
+        return json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        out = subprocess.run(["awww", "query"], capture_output=True, text=True).stdout
+        found = re.search(r"image: (.+)", out)
+        return {"mode": "dark", "wallpaper": found[1].strip() if found else ""}
+
+
+def edit(path, changes):
+    """Replaces whole `key=value` lines; leaves files without them alone."""
+    path = HOME / path
+    if path.exists():
+        text = path.read_text()
+        for key, value in changes.items():
+            text = re.sub(rf"(?m)^{re.escape(key)}=.*$", lambda _: f"{key}={value}", text)
+        path.write_text(text)
+
+
+def apply(mode, wallpaper):
+    if not pathlib.Path(wallpaper).is_file():
+        sys.exit(f"找不到壁纸：{wallpaper}")
+    dark = mode == "dark"
+    colours = {name: {"default": {"color": d if dark else l}, "dark": {"color": d}, "light": {"color": l}}
+               for name, (d, l) in COLOURS.items()}
+    base = ["matugen", "image", wallpaper, "--prefer", "saturation"]
+    subprocess.run([*base, "-m", mode, "-c", str(MATUGEN / "config.toml"),
+                    "--import-json-string", json.dumps({"colors": colours})], check=True)
+    subprocess.run([*base, "-m", "dark", "-c", str(MATUGEN / "config-glass.toml")], check=True)
+
+    gtk = "adw-gtk3-dark" if dark else "adw-gtk3"
+    icons = "WhiteSur-dark" if dark else "WhiteSur-light"
+    for key, value in (("color-scheme", f"prefer-{mode}"), ("gtk-theme", gtk), ("icon-theme", icons)):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value], check=True)
+    for version in ("3.0", "4.0"):
+        edit(f".config/gtk-{version}/settings.ini", {
+            "gtk-theme-name": gtk, "gtk-icon-theme-name": icons,
+            "gtk-application-prefer-dark-theme": int(dark)})
+    for version in "56":
+        edit(f".config/qt{version}ct/qt{version}ct.conf", {"icon_theme": icons})
+
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    new = STATE.with_suffix(".new")
+    new.write_text(json.dumps({"mode": mode, "wallpaper": wallpaper}, ensure_ascii=False) + "\n")
+    new.replace(STATE)
+
+
+def main(args):
+    state = read_state()
+    match args:
+        case ["status"]:
+            print(json.dumps(state, ensure_ascii=False))
+        case ["dark" | "light" as mode]:
+            apply(mode, state["wallpaper"])
+        case ["toggle"]:
+            apply("light" if state["mode"] == "dark" else "dark", state["wallpaper"])
+        case ["wallpaper", path]:
+            apply(state["mode"], os.path.abspath(path))
+        case _:
+            sys.exit(__doc__)
+
+
+try:
+    main(sys.argv[1:])
+except subprocess.CalledProcessError as error:
+    sys.exit(f"{error.cmd[0]} 失败，深浅色设置没有保存")

@@ -1,0 +1,12 @@
+base
+efibootmgr
+grub
+intel-ucode
+lib32-nvidia-utils
+linux
+linux-firmware
+linux-headers
+memtest86+
+nvidia-open-dkms
+nvidia-utils
+os-prober

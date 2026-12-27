@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs before niri-glass starts: links the window button rules into its config,
+# but only if the installed niri-glass understands them. An older one would
+# refuse the whole config. NIRI can name another binary for tests.
+rules=$(dirname -- "$(realpath -- "$0")")/../niri/traffic-lights.kdl
+link=${LINK:-$HOME/.config/niri/traffic-lights.kdl}
+if "${NIRI:-niri-glass}" validate -c "$rules" >/dev/null 2>&1; then
+    ln -sfn "$(realpath -- "$rules")" "$link"
+else
+    rm -f -- "$link"
+fi

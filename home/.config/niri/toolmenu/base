@@ -1,0 +1,37 @@
+#!/usr/bin/sh
+
+RECSTATUS="Start recording"
+TOOLSPATH=$HOME/.config/niri/toolmenu
+
+if [ -n "$(pidof wf-recorder)" ]; then
+    RECSTATUS="Stop recording"
+fi
+
+OPTIONS=$(cat << EOF
+󰑊 $RECSTATUS
+ Power menu
+󱘜 Clear clipboard history
+ Recording settings
+EOF
+)
+
+SELECTION=$(echo "$OPTIONS" | \
+    fuzzel --dmenu -l 4 -p '🛠️' --placeholder "Tools")
+
+case $SELECTION in
+*"Power menu")
+    $TOOLSPATH/powermenu
+;;
+*"Clear clipboard history")
+    cliphist wipe && notify-send "Wiped clipboard history"
+;;
+*"Recording settings")
+    $TOOLSPATH/recsettings
+;;
+*"Start recording")
+    $TOOLSPATH/record
+;;
+*"Stop recording")
+    pkill -SIGTERM wf-recorder
+;;
+esac

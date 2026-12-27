@@ -1,0 +1,15 @@
+#!/bin/sh
+# Install the login menu. Run with sudo. ETC and BIN can be overridden for tests.
+set -eu
+here=$(dirname -- "$(realpath -- "$0")")
+conf=${ETC:-/etc/greetd}/config.toml
+bin=${BIN:-/usr/local/bin}
+
+install -m755 "$here/niri-login" "$bin/niri-login"
+[ -e "$conf.bak-20261224" ] || cp -a "$conf" "$conf.bak-20261224"
+sed -i 's#--cmd niri-glass-session"#--cmd /usr/local/bin/niri-login"#' "$conf"
+grep -q '^command = .*--cmd /usr/local/bin/niri-login"$' "$conf" || {
+    echo "安装失败: $conf 没有改成功" >&2
+    exit 1
+}
+echo "安装成功，重启后生效"

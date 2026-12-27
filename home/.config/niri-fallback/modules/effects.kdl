@@ -1,0 +1,228 @@
+// ─── 水玻璃 / Liquid Glass ────────────────────────────────────────────────
+//
+// This module did not exist upstream. niri 26.04 added native background blur,
+// so the glass is done by the compositor rather than by the terminal emulator.
+//
+// The API (verified against this exact binary with `niri validate`):
+//   blur { on; passes N; offset F; noise F; saturation F }   — global tuning
+//   background-effect { blur true; xray true|false }         — per window/layer
+//
+// Key detail that makes or breaks the look:
+//   Do NOT use niri's `opacity` on the terminal. `opacity` fades the WHOLE
+//   window — text included — giving you washed-out, see-through glyphs.
+//   Instead kitty's own `background_opacity` fades only its background layer,
+//   so the glass shows through while text stays 100% crisp. That's the
+//   difference between "frosted window" and "unreadable window".
+
+blur {
+    on
+
+    // Dual-kawase. passes = blur iterations, offset = sample spread.
+    // Together they set the effective radius. 3 x 2.0 lands close to macOS's
+    // sidebar material. Cheap on a 4090 — raise `passes` if you want it softer.
+    // Liquid-glass note: refraction/fringing displace samples of THIS blurred
+    // buffer. At passes 3 / offset 2.0 the backdrop is featureless, so the
+    // refraction has nothing to bend — the glass reads as plain blur. Keep the
+    // radius small enough that wallpaper structure survives.
+    //
+    // Current wallpaper is high-frequency sunlit ripples (lum p50≈117, p90≈165).
+    // passes 1 / offset 1 left the chop in the glass, fighting glyphs. 2 × 1.15
+    // softens the water into a material while leaving enough structure to bend.
+    passes 2
+    offset 1.15
+
+    // The frosted grain. Apple's materials aren't a clean gaussian; a touch of
+    // noise kills the banding you get blurring a smooth gradient wallpaper.
+    noise 0.018
+
+    // "Vibrancy" — Apple's glass pushes saturation of what's behind it so the
+    // wallpaper's color bleeds through instead of turning into grey mush.
+    // This photo is already ~44% near-neutral from glare; 1.25 restores cyan
+    // without turning the harbour into neon pool water.
+    saturation 1.25
+}
+
+// ─── Glass surfaces ──────────────────────────────────────────────────────
+
+// Terminal. xray=false so the blur picks up whatever is actually behind the
+// window (other windows, not just the wallpaper) — that's the real macOS
+// behaviour. It's marked experimental upstream; flip to `true` if you see
+// artifacts and it'll blur the wallpaper only.
+window-rule {
+    match app-id="^kitty$"
+
+    // THE reason the "glass" rendered as flat slate blue instead of wallpaper.
+    // niri draws the border as a solid rect BEHIND the whole window, not just
+    // around its edge — `width` only controls how far it sticks out past the
+    // window edge. An opaque window hides that rect entirely. A transparent one
+    // composites over it, so kitty was blending with the border active-color
+    // (#9bcbfb — matugen's `primary`) rather than the wallpaper. That is why
+    // every pixel sampled inside the window was byte-identical: a blurred
+    // wallpaper varies, a solid border rect cannot.
+    draw-border-with-background false
+
+    // Cool rim to match the water, not matugen's peach on_surface.
+    border {
+        active-color "#d7e6ee73"
+        inactive-color "#6d7c8473"
+    }
+
+    background-effect {
+        blur true
+        // Niri-glass README: keep xray=true, borders artifact without it.
+        xray true
+        // Harbour / sunlit-water preset. Previous "punchy liquid" (strength 8,
+        // power-factor 2, lens 0.5, fringing 2) warped the whole pane and
+        // rainbow-fringed the ripples — looks like a lens, not a terminal.
+        // Goal: calm readable centre, wet-glass bezel that picks up the water.
+        // power-factor higher = refraction stays in a tighter edge band.
+        
+    }
+}
+
+// Bennu：和上面 kitty 同一套液态玻璃。底色透明度在程序里做成 0.54
+// （kitty.conf 的 background_opacity），字保持不透明。
+window-rule {
+    match app-id="^bennu"
+
+    draw-border-with-background false
+
+    border {
+        active-color "#d7e6ee73"
+        inactive-color "#6d7c8473"
+    }
+
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+// Launcher / notifications / bar get glass too, so the whole desktop reads as
+// one material rather than one blurred window floating on a flat desktop.
+layer-rule {
+    match namespace="^launcher$"   // fuzzel
+    background-effect {
+        blur true
+        xray true
+    }
+}
+
+// 启动台（~/.local/bin/glass-launchpad，Dock 最左图标）。
+// 几乎铺满屏幕、底边让开 Dock。和顶栏同一套克制玻璃，不上终端那种大透镜。
+layer-rule {
+    match namespace="^glass-launchpad$"
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+// Spotlight 启动器（~/.local/bin/glass-spotlight, Mod+Space）。
+// 大面积居中卡片，配得起完整的 liquid glass 透镜。
+layer-rule {
+    match namespace="^glass-spotlight$"
+    geometry-corner-radius 26
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+// waybar 模块的下拉玻璃卡片（~/.local/bin/glass-panel，点击顶栏媒体/天气弹出）。
+layer-rule {
+    match namespace="^glass-panel$"
+    geometry-corner-radius 20
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+// 备忘录看板小组件（~/.local/bin/glass-memo, Mod+N 呼出）。
+// 与 waybar 同款「克制版」玻璃配方 —— 面板类表面不上大透镜。
+layer-rule {
+    match namespace="^glass-memo$"
+    geometry-corner-radius 20
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+layer-rule {
+    match namespace="^notifications$"  // mako
+    background-effect {
+        blur true
+        xray true
+    }
+}
+
+// waybar hardcodes its layer-shell namespace to "waybar" for every instance,
+// so the two bars are told apart by layer: menu bar = top, dock = overlay.
+
+// Menu bar — floating rounded plate, same rim/glass family as the dock.
+layer-rule {
+    match namespace="^waybar$" layer="top"
+
+    geometry-corner-radius 18
+
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+// Dock — centered rounded plate with a drop shadow, Sequoia-like.
+layer-rule {
+    match namespace="^waybar$" layer="overlay"
+
+    geometry-corner-radius 22
+
+    shadow {
+        on
+        softness 28
+        spread 2
+        offset x=0 y=6
+        color "#00000055"
+    }
+
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}
+
+// The Neovim and update windows: same glass as kitty and bennu.
+window-rule {
+    match app-id="^glass-editor$"
+    match app-id="^system-update$"
+
+    draw-border-with-background false
+
+    border {
+        active-color "#d7e6ee73"
+        inactive-color "#6d7c8473"
+    }
+
+    background-effect {
+        blur true
+        xray true
+        
+    }
+}

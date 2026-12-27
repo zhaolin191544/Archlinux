@@ -1,0 +1,5 @@
+[Behavior]
+# Every program starts with Pinyin, so Shift works from the first key on.
+ActiveByDefault=True
+# Windows of one program share the state.
+ShareInputState=Program

@@ -1,0 +1,237 @@
+// Keybinds. Mod = Super.
+//
+// macOS-inspired additions are marked [mac]. The rest is upstream's layout,
+// kept so the rice's muscle memory still works.
+//
+// Note on Mod+Space: upstream bound `grp:win_space_toggle` (xkb layout switch)
+// in input.kdl, which would have collided here. That's gone — CJK input is
+// fcitx5's job and fcitx5 toggles on Ctrl+Space, so Mod+Space is free for a
+// Spotlight-style launcher.
+
+binds {
+    Mod+Shift+Slash { show-hotkey-overlay; }
+
+    // ─── Apps ────────────────────────────────────────────────────────────
+    Mod+Return hotkey-overlay-title="Terminal" { spawn "kitty"; }
+    Mod+Shift+Return hotkey-overlay-title="Code editor (Neovim)" { spawn-sh "~/.config/quickshell/desktop/tools/glass-editor"; }
+    Mod+Space  hotkey-overlay-title="Launcher (Spotlight)" { spawn-sh "qs ipc -p ~/.config/quickshell/desktop/shell call shell toggle spotlight || ~/.local/bin/glass-spotlight"; }   // [mac]
+    Mod+D      hotkey-overlay-title="启动台" { spawn-sh "qs ipc -p ~/.config/quickshell/desktop/shell call shell toggle launchpad || fuzzel"; }
+    Mod+E      hotkey-overlay-title="File manager" { spawn "bennu" "--toggle"; }
+    Mod+Period hotkey-overlay-title="Emoji picker" { spawn "bemoji" "--noline"; }
+
+    // ─── System apps (你要的那几个) ──────────────────────────────────────
+    // Settings — Cmd+, is "Preferences" on macOS. [mac]
+    // gnome-control-center hard-exits unless XDG_CURRENT_DESKTOP says GNOME.
+    Mod+Comma hotkey-overlay-title="Settings" { spawn-sh "XDG_CURRENT_DESKTOP=GNOME gnome-control-center"; }
+
+    // Display / monitor arrangement — the macOS "Displays" pane. [mac]
+    Mod+P hotkey-overlay-title="Display settings" { spawn "nwg-displays"; }
+
+    // Hardware monitor — macOS Activity Monitor equivalent (GTK4/libadwaita).
+    Mod+Shift+M hotkey-overlay-title="System monitor" { spawn "missioncenter"; }
+
+    // Process manager — the universal task-manager chord, muscle memory from
+    // both Windows and every other DE.
+    Ctrl+Shift+Escape hotkey-overlay-title="Process manager (btop)" { spawn "kitty" "--class" "btop" "-e" "btop"; }
+
+    // GTK theme / icon / font tweaker.
+    Mod+Shift+T hotkey-overlay-title="GTK appearance" { spawn "nwg-look"; }
+
+    // Audio mixer.
+    Mod+Shift+A hotkey-overlay-title="Audio mixer" { spawn "pavucontrol"; }
+
+    // ─── Desktop ─────────────────────────────────────────────────────────
+    // --prefer is REQUIRED here, not optional. When an image yields several
+    // candidate source colors, matugen tries to ask which one to use — but
+    // spawn-sh has no TTY, so it errors out ("a terminal was not detected")
+    // and the wallpaper silently never changes. saturation = pick the most
+    // vivid candidate, which is what suits a Material You accent.
+    Mod+Q hotkey-overlay-title="Wallpaper picker" { spawn-sh "~/.config/niri/wppicker ~/Pictures/Wallpapers | xargs -r -d '\\n' ~/.config/quickshell/desktop/tools/desktop-theme wallpaper"; }
+    Mod+B hotkey-overlay-title="Clipboard history" { spawn-sh "qs ipc -p ~/.config/quickshell/desktop/shell call shell toggle clipboard || cliphist list | fuzzel --dmenu --with-nth 2 | cliphist decode | wl-copy"; }
+    Mod+Shift+B hotkey-overlay-title="Remove clipboard entry" { spawn-sh "cliphist list | fuzzel --dmenu --with-nth 2 | cliphist delete"; }
+
+    Mod+F1 hotkey-overlay-title="Tool menu" { spawn-sh "~/.config/niri/toolmenu/base"; }
+    Mod+F2 hotkey-overlay-title="重启顶栏和 Dock" { spawn "systemctl" "--user" "restart" "desktop-shell.service"; }
+
+    // Lock — Ctrl+Cmd+Q locks the screen on macOS. [mac]
+    Mod+Ctrl+Q hotkey-overlay-title="锁屏" { spawn "systemctl" "--user" "start" "desktop-lock.service"; }
+    Super+Alt+L hotkey-overlay-title="Lock screen" { spawn-sh "loginctl lock-session"; }
+
+    // ─── Screenshots ─────────────────────────────────────────────────────
+    // macOS: Cmd+Shift+3 = whole screen, Cmd+Shift+4 = drag a region. [mac]
+    Mod+Shift+3 hotkey-overlay-title="Screenshot: whole screen" { screenshot-screen; }
+    Mod+Shift+4 hotkey-overlay-title="Screenshot: region" { screenshot; }
+    Print { screenshot; }
+    Ctrl+Print { screenshot-screen; }
+    Mod+Print { screenshot-window; }
+
+    // ─── Media / volume ──────────────────────────────────────────────────
+    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 0.05+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.05-"; }
+    XF86AudioMute        allow-when-locked=true { spawn-sh "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"; }
+    XF86AudioMicMute     allow-when-locked=true { spawn-sh "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"; }
+    XF86AudioStop        allow-when-locked=true { spawn-sh "playerctl stop"; }
+    XF86AudioPrev        allow-when-locked=true { spawn-sh "playerctl previous"; }
+    XF86AudioPlay        allow-when-locked=true { spawn-sh "playerctl play-pause"; }
+    XF86AudioNext        allow-when-locked=true { spawn-sh "playerctl next"; }
+    XF86MonBrightnessUp   allow-when-locked=true { spawn-sh "brightnessctl set 5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn-sh "brightnessctl set 5%-"; }
+
+    // ─── Windows ─────────────────────────────────────────────────────────
+    Mod+O repeat=false { toggle-overview; }
+    Mod+Shift+Q { close-window; }
+
+    // Cmd+Tab 式窗口来回切。keyd 把 Cmd+`（左Alt+`）也转发到这里。[mac]
+    Alt+Tab { focus-window-previous; }
+
+    // 备忘录看板小组件（liquid glass）。再按一次隐藏。[mac]
+    Mod+N hotkey-overlay-title="备忘录看板" { spawn-sh "qs ipc -p ~/.config/quickshell/desktop/shell call shell toggleMemo || ~/.local/bin/glass-memo"; }
+
+    Mod+Left  { focus-column-left; }
+    Mod+Down  { focus-window-or-workspace-down; }
+    Mod+Up    { focus-window-or-workspace-up; }
+    Mod+Right { focus-column-right; }
+    Mod+H     { focus-column-left; }
+    Mod+J     { focus-window-or-workspace-down; }
+    Mod+K     { focus-window-or-workspace-up; }
+    Mod+L     { focus-column-right; }
+
+    Mod+Shift+Left  { move-column-left; }
+    Mod+Shift+Down  { move-window-down-or-to-workspace-down; }
+    Mod+Shift+Up    { move-window-up-or-to-workspace-up; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Shift+H     { move-column-left; }
+    Mod+Shift+J     { move-window-down-or-to-workspace-down; }
+    Mod+Shift+K     { move-window-up-or-to-workspace-up; }
+    Mod+Shift+L     { move-column-right; }
+
+    Mod+Home { focus-column-first; }
+    Mod+End  { focus-column-last; }
+    Mod+Shift+Home { move-column-to-first; }
+    Mod+Shift+End  { move-column-to-last; }
+
+    Mod+Ctrl+Left  { focus-monitor-left; }
+    Mod+Ctrl+Down  { focus-monitor-down; }
+    Mod+Ctrl+Up    { focus-monitor-up; }
+    Mod+Ctrl+Right { focus-monitor-right; }
+    Mod+Ctrl+H     { focus-monitor-left; }
+    Mod+Ctrl+J     { focus-monitor-down; }
+    Mod+Ctrl+K     { focus-monitor-up; }
+    Mod+Ctrl+L     { focus-monitor-right; }
+
+    Mod+Shift+Ctrl+Left  { move-column-to-monitor-left; }
+    Mod+Shift+Ctrl+Down  { move-column-to-monitor-down; }
+    Mod+Shift+Ctrl+Up    { move-column-to-monitor-up; }
+    Mod+Shift+Ctrl+Right { move-column-to-monitor-right; }
+    Mod+Shift+Ctrl+H     { move-column-to-monitor-left; }
+    Mod+Shift+Ctrl+J     { move-column-to-monitor-down; }
+    Mod+Shift+Ctrl+K     { move-column-to-monitor-up; }
+    Mod+Shift+Ctrl+L     { move-column-to-monitor-right; }
+
+    Mod+Page_Down       { focus-workspace-down; }
+    Mod+Page_Up         { focus-workspace-up; }
+    Mod+U               { focus-workspace-down; }
+    Mod+I               { focus-workspace-up; }
+    Mod+Shift+Page_Down { move-column-to-workspace-down; }
+    Mod+Shift+Page_Up   { move-column-to-workspace-up; }
+    Mod+Shift+U         { move-column-to-workspace-down; }
+    Mod+Shift+I         { move-column-to-workspace-up; }
+
+    Mod+Ctrl+Page_Down { move-workspace-down; }
+    Mod+Ctrl+Page_Up   { move-workspace-up; }
+    Mod+Ctrl+U         { move-workspace-down; }
+    Mod+Ctrl+I         { move-workspace-up; }
+
+    Mod+WheelScrollDown       cooldown-ms=150 { focus-workspace-down; }
+    Mod+WheelScrollUp         cooldown-ms=150 { focus-workspace-up; }
+    Mod+Shift+WheelScrollDown cooldown-ms=150 { move-column-to-workspace-down; }
+    Mod+Shift+WheelScrollUp   cooldown-ms=150 { move-column-to-workspace-up; }
+
+    Mod+WheelScrollRight       { focus-column-right; }
+    Mod+WheelScrollLeft        { focus-column-left; }
+    Mod+Shift+WheelScrollRight { move-column-right; }
+    Mod+Shift+WheelScrollLeft  { move-column-left; }
+
+    Mod+Ctrl+WheelScrollDown       { focus-column-right; }
+    Mod+Ctrl+WheelScrollUp         { focus-column-left; }
+    Mod+Ctrl+Shift+WheelScrollDown { move-column-right; }
+    Mod+Ctrl+Shift+WheelScrollUp   { move-column-left; }
+
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+6 { focus-workspace 6; }
+    Mod+7 { focus-workspace 7; }
+    Mod+8 { focus-workspace 8; }
+    Mod+9 { focus-workspace 9; }
+    Mod+Shift+1 { move-column-to-workspace 1; }
+    Mod+Shift+2 { move-column-to-workspace 2; }
+    // TRADEOFF: Mod+Shift+3 and Mod+Shift+4 are taken by the macOS-style
+    // screenshot binds above, so "move column to workspace 3/4" is not bound.
+    // Workspaces 3/4 are still reachable with Mod+3 / Mod+4, and you can move a
+    // column there with Mod+Ctrl+U/I or by dragging in the overview (Mod+O).
+    // If you'd rather have the workspace moves back, delete the Mod+Shift+3 and
+    // Mod+Shift+4 screenshot binds and uncomment these two:
+    // Mod+Shift+3 { move-column-to-workspace 3; }
+    // Mod+Shift+4 { move-column-to-workspace 4; }
+    Mod+Shift+5 { move-column-to-workspace 5; }
+    Mod+Shift+6 { move-column-to-workspace 6; }
+    Mod+Shift+7 { move-column-to-workspace 7; }
+    Mod+Shift+8 { move-column-to-workspace 8; }
+    Mod+Shift+9 { move-column-to-workspace 9; }
+
+    Mod+BracketLeft  { consume-or-expel-window-left; }
+    Mod+BracketRight { consume-or-expel-window-right; }
+
+    // 直接设定列宽 — 拼 1/4+1/4+1/2 这类布局时不用循环预设。
+    Mod+Ctrl+1 hotkey-overlay-title="列宽 1/4" { set-column-width "25%"; }
+    Mod+Ctrl+2 hotkey-overlay-title="列宽 1/3" { set-column-width "33.333%"; }
+    Mod+Ctrl+3 hotkey-overlay-title="列宽 1/2" { set-column-width "50%"; }
+    Mod+Ctrl+4 hotkey-overlay-title="列宽 3/4" { set-column-width "75%"; }
+
+    // Windows 四分屏：半宽 + 半高。两个窗口先 Mod+[ / Mod+] 叠进同一列
+    // （叠起来会自动均分高度），再按这个键把整列压成 1/4 象限。
+    Mod+Ctrl+5 hotkey-overlay-title="1/4 屏（半宽半高）" { spawn-sh "niri msg action set-column-width '50%'; niri msg action set-window-height '50%'"; }
+
+    // 专注模式：隐藏顶栏 / 底部 Dock（再按恢复）。杀掉进程而不发 SIGUSR1，
+    // 否则 layer 表面还在，niri-glass 会留下一圈 liquid-glass 边。
+    // allow-inhibiting=false：Netflix / Chrome 全屏会用 shortcuts-inhibit
+    // 把合成器快捷键吞掉，不关掉的话这两键在看视频时永远没反应。
+    // 音量键别名：IQUNIX 在 Mac 模式里 F11/F12 发出的是音量减/加，不是 F11/F12。
+    // 左 Alt 是 keyd 的 Cmd 层，未改写的键会带着 Alt 送出来，所以 Alt+F11 也绑上。
+    Mod+F11 allow-inhibiting=false hotkey-overlay-title="显示/隐藏顶栏" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh top"; }
+    Mod+XF86AudioLowerVolume allow-inhibiting=false hotkey-overlay-title="显示/隐藏顶栏（Mac 顶排 F11）" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh top"; }
+    Alt+F11 allow-inhibiting=false hotkey-overlay-title="显示/隐藏顶栏（Cmd+F11）" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh top"; }
+    Alt+XF86AudioLowerVolume allow-inhibiting=false hotkey-overlay-title="显示/隐藏顶栏（Cmd+Mac F11）" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh top"; }
+    Mod+F12 allow-inhibiting=false hotkey-overlay-title="显示/隐藏底部 Dock" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh dock"; }
+    Mod+XF86AudioRaiseVolume allow-inhibiting=false hotkey-overlay-title="显示/隐藏底部 Dock（Mac 顶排 F12）" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh dock"; }
+    Alt+F12 allow-inhibiting=false hotkey-overlay-title="显示/隐藏底部 Dock（Cmd+F12）" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh dock"; }
+    Alt+XF86AudioRaiseVolume allow-inhibiting=false hotkey-overlay-title="显示/隐藏底部 Dock（Cmd+Mac F12）" { spawn-sh "@HOME@/.config/niri/scripts/toggle-bar.sh dock"; }
+
+    Mod+R       { switch-preset-column-width; }
+    Mod+Shift+R { switch-preset-window-height; }
+    Mod+Ctrl+R  { reset-window-height; }
+    Mod+F       { maximize-column; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+Ctrl+F  { expand-column-to-available-width; }
+
+    Mod+C      { center-column; }
+    Mod+Ctrl+C { center-visible-columns; }
+
+    Mod+Minus { set-column-width "-10%"; }
+    Mod+Equal { set-column-width "+10%"; }
+    Mod+Shift+Minus { set-window-height "-10%"; }
+    Mod+Shift+Equal { set-window-height "+10%"; }
+
+    Mod+V       { toggle-window-floating; }
+    Mod+Shift+V { switch-focus-between-floating-and-tiling; }
+    Mod+W       { toggle-column-tabbed-display; }
+
+    Mod+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
+
+    Mod+Shift+E { quit; }
+    Ctrl+Alt+Delete { quit; }
+    Mod+Shift+P { power-off-monitors; }
+}

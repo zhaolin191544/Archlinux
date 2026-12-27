@@ -1,0 +1,192 @@
+/* vim: set filetype=less : */
+/* macOS menu bar — full-width hairline, no islands, no pills. */
+@import "colors.css";
+
+* {
+  font-family: "Maple Mono NF CN", "Maple Mono NF CN", "JetBrainsMono Nerd Font", "Noto Sans CJK SC";
+  font-weight: 500;
+  font-size: 13px;
+  text-shadow: none;
+  box-shadow: none;
+  min-height: 0;
+  border: none;
+  background: transparent;
+}
+
+window#waybar {
+  background-color: alpha(@surface, 0.38);
+  border: 1px solid alpha(@outline, 0.32);
+  border-radius: 18px;
+  color: @on_surface;
+}
+
+/* Shared hit-area: macOS menu extras light up as a tight rounded rect. */
+#custom-apple,
+#custom-appname,
+#custom-nowplaying,
+#custom-weather,
+#custom-controlcenter,
+#cpu,
+#memory,
+#custom-gpu,
+#custom-pacman,
+#custom-mousebat,
+#idle_inhibitor,
+#network,
+#wireplumber,
+#clock,
+#tray image {
+  margin: 2px 1px;
+  padding: 0px 8px;
+  border-radius: 6px;
+  background-color: transparent;
+  color: @on_surface;
+  transition: background-color 0.12s ease;
+}
+
+#custom-apple:hover,
+#custom-appname:hover,
+#custom-nowplaying:hover,
+#custom-weather:hover,
+#custom-controlcenter:hover,
+#cpu:hover,
+#memory:hover,
+#custom-gpu:hover,
+#custom-pacman:hover,
+#custom-mousebat:hover,
+#idle_inhibitor:hover,
+#network:hover,
+#wireplumber:hover,
+#clock:hover,
+#tray image:hover {
+  background-color: alpha(@on_surface, 0.12);
+}
+
+/*  — 12px from the left edge, like macOS. */
+#custom-apple {
+  margin: 2px 2px 2px 10px;
+  padding: 0px 9px;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+/* Frontmost app name — Maple Mono NF CN Semibold equivalent. */
+#custom-appname {
+  margin-left: 0;
+  padding: 0px 10px 0px 4px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* Workspace page-dots after the app name. */
+#workspaces {
+  margin: 0px 8px 0px 4px;
+  padding: 0;
+  background: transparent;
+}
+
+#workspaces button {
+  min-width: 12px;
+  margin: 2px 1px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background-color: transparent;
+  color: alpha(@on_surface, 0.38);
+  font-size: 9px;
+}
+
+#workspaces button.active {
+  color: @on_surface;
+  background-color: transparent;
+}
+
+#workspaces button.urgent {
+  color: @error;
+}
+
+#workspaces button:hover {
+  color: alpha(@on_surface, 0.7);
+  background-color: transparent;
+}
+
+/* Now playing — compact menu extra, not a media card. */
+#custom-nowplaying {
+  font-size: 12.5px;
+  font-weight: 400;
+  padding: 0px 10px;
+}
+#custom-nowplaying.playing { color: @on_surface; }
+#custom-nowplaying.lyric {
+  font-style: italic;
+  color: alpha(@on_surface, 0.85);
+}
+#custom-nowplaying.paused { color: @on_surface_variant; }
+
+#custom-weather { font-weight: 500; }
+#custom-weather.stale { color: @on_surface_variant; }
+
+#clock {
+  margin-right: 10px;
+  padding: 0px 10px;
+  font-weight: 500;
+}
+
+#network,
+#wireplumber,
+#custom-controlcenter {
+  font-size: 14px;
+  padding: 0px 7px;
+}
+
+#idle_inhibitor.activated { color: @primary; }
+#network.disconnected,
+#network.linked { color: @error; }
+#wireplumber.muted { color: @on_surface_variant; }
+
+#tray {
+  padding: 0px 4px;
+  background: transparent;
+}
+
+#tray > .passive { opacity: 0.6; }
+#tray > .needs-attention {
+  background-color: alpha(@error, 0.25);
+  border-radius: 6px;
+}
+
+/* Control Center drawer contents. */
+.control-item {
+  font-size: 12px;
+  padding: 0px 7px;
+}
+
+menu {
+  background-color: alpha(@surface_container, 0.94);
+  border: 1px solid alpha(@outline, 0.28);
+  border-radius: 10px;
+  padding: 5px;
+}
+
+menu menuitem {
+  border-radius: 5px;
+  padding: 5px 14px;
+  color: @on_surface;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+menu menuitem:hover {
+  background-color: alpha(@on_surface, 0.12);
+}
+
+tooltip {
+  background-color: alpha(@surface_container, 0.94);
+  border: 1px solid alpha(@outline, 0.28);
+  border-radius: 8px;
+}
+
+tooltip label {
+  color: @on_surface;
+  padding: 3px 6px;
+  font-size: 12px;
+}

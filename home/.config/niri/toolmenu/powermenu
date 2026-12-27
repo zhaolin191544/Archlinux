@@ -1,0 +1,21 @@
+#!/bin/bash
+SELECTION="$(printf "󰌾 Lock\n󰒲 Suspend\n Log out\n󰑓 Reboot\n Shutdown" | \
+    fuzzel --dmenu -l 5 -p '🖥️ ' --placeholder 'Power menu')"
+
+case $SELECTION in
+*"Lock")
+loginctl lock-session
+;;
+*"Suspend")
+systemctl suspend
+;;
+*"Log out")
+niri msg action quit
+;;
+*"Reboot")
+systemctl reboot
+;;
+*"Shutdown")
+systemctl poweroff
+;;
+esac

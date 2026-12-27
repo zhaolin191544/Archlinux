@@ -1,0 +1,11 @@
+[Unit]
+Description=Lock screen
+PartOf=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment=QT_QPA_PLATFORM=wayland
+ExecStart=/usr/bin/qs -p %h/.config/quickshell/desktop/shell/lockscreen.qml --no-color
+# The compositor stays locked if this crashes, so it has to come back.
+Restart=on-failure
+RestartSec=1

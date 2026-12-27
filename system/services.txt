@@ -1,0 +1,6 @@
+greetd
+keyd
+NetworkManager
+ratbagd
+systemd-timesyncd
+tailscaled

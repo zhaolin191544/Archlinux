@@ -1,0 +1,6 @@
+# Bennu application configuration
+[renderer_probe_cache]
+backend = "vulkan"
+rendering_gpu_preference = "display"
+version = 4
+wgpu_power_preference = "none"

@@ -1,0 +1,198 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 87c3321..0f36816 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -184,3 +184,4 @@ cryoglyph = { path = "vendor/cryoglyph" }
+ smithay-clipboard = { path = "vendor/smithay-clipboard" }
+ wayland-backend = { path = "vendor/wayland-backend" }
+ wayland-sys = { path = "vendor/wayland-sys" }
++softbuffer = { path = "vendor/softbuffer" }
+diff --git a/crates/app-ui/src/app/transfer/local_send_window.rs b/crates/app-ui/src/app/transfer/local_send_window.rs
+index 352e762..6ffcb9d 100644
+--- a/crates/app-ui/src/app/transfer/local_send_window.rs
++++ b/crates/app-ui/src/app/transfer/local_send_window.rs
+@@ -190,6 +190,7 @@ fn local_send_window_settings() -> window::Settings {
+         size: Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT + HEADER_BAR_HEIGHT),
+         min_size: Some(Size::new(MIN_WIDTH, MIN_HEIGHT + HEADER_BAR_HEIGHT)),
+         decorations: false,
++        transparent: true,
+         // 关闭请求交给状态机：关窗要清待发列表、停掉还在测的大小。
+         exit_on_close_request: false,
+         ..window::Settings::default()
+diff --git a/crates/app-ui/src/app/windows.rs b/crates/app-ui/src/app/windows.rs
+index ced5170..c21c31d 100644
+--- a/crates/app-ui/src/app/windows.rs
++++ b/crates/app-ui/src/app/windows.rs
+@@ -58,6 +58,7 @@ pub(super) fn main_window_settings() -> window::Settings {
+     let mut settings = window::Settings {
+         size: Size::new(MAIN_WINDOW_INITIAL_WIDTH, MAIN_WINDOW_INITIAL_HEIGHT),
+         decorations: false,
++        transparent: true,
+         exit_on_close_request: true,
+         ..window::Settings::default()
+     };
+@@ -77,6 +78,7 @@ fn settings_window_settings() -> window::Settings {
+             MIN_SETTINGS_HEIGHT + HEADER_BAR_HEIGHT,
+         )),
+         decorations: false,
++        transparent: true,
+         exit_on_close_request: true,
+         ..window::Settings::default()
+     };
+@@ -96,6 +98,7 @@ fn properties_window_settings() -> window::Settings {
+             MIN_PROPERTIES_HEIGHT + HEADER_BAR_HEIGHT,
+         )),
+         decorations: false,
++        transparent: true,
+         exit_on_close_request: true,
+         ..window::Settings::default()
+     };
+@@ -115,6 +118,7 @@ fn transfer_window_settings() -> window::Settings {
+             MIN_TRANSFER_HEIGHT + HEADER_BAR_HEIGHT,
+         )),
+         decorations: false,
++        transparent: true,
+         // 关闭请求交给状态机：关窗同时要收尾二维码服务，不能让 winit 直接关。
+         exit_on_close_request: false,
+         ..window::Settings::default()
+diff --git a/crates/bennu-preview/src/engine/windows.rs b/crates/bennu-preview/src/engine/windows.rs
+index c614c42..369bd04 100644
+--- a/crates/bennu-preview/src/engine/windows.rs
++++ b/crates/bennu-preview/src/engine/windows.rs
+@@ -65,6 +65,7 @@ pub fn preview_window_settings(
+             height: min_size.height,
+         })),
+         decorations: false,
++        transparent: true,
+         exit_on_close_request: true,
+         ..window::Settings::default()
+     };
+diff --git a/crates/bennu-theme/src/lib.rs b/crates/bennu-theme/src/lib.rs
+index 09b8ce8..bde2705 100644
+--- a/crates/bennu-theme/src/lib.rs
++++ b/crates/bennu-theme/src/lib.rs
+@@ -148,54 +148,71 @@ pub struct UiColorRoles {
+ 
+ impl UiColorRoles {
+     fn into_theme(self, source: &str) -> Theme {
++        // 和 kitty 的 background_opacity 0.54 一样：只把底色变透，字、图标、强调色按钮保持不透明。
++        // 合成器的 liquid glass 才能从窗口后面透出来（见 niri effects.kdl 里和 kitty 同一组参数）。
++        let glass = |color: Color| Color {
++            a: 0.54,
++            ..color
++        };
++        let mut roles = self;
++        roles.background = glass(roles.background);
++        roles.surface = glass(roles.surface);
++        roles.surface_dim = glass(roles.surface_dim);
++        roles.surface_bright = glass(roles.surface_bright);
++        roles.surface_container_lowest = glass(roles.surface_container_lowest);
++        roles.surface_container_low = glass(roles.surface_container_low);
++        roles.surface_container = glass(roles.surface_container);
++        roles.surface_container_high = glass(roles.surface_container_high);
++        roles.surface_container_highest = glass(roles.surface_container_highest);
++        roles.primary_container = glass(roles.primary_container);
+         let palette = Palette {
+-            background: self.background,
+-            text: self.on_background,
+-            primary: self.primary,
+-            success: self.secondary,
+-            warning: self.tertiary,
+-            danger: self.error,
++            background: roles.background,
++            text: roles.on_background,
++            primary: roles.primary,
++            success: roles.secondary,
++            warning: roles.tertiary,
++            danger: roles.error,
+         };
+         let extended = Extended {
+             background: Background {
+-                base: pair(self.surface, self.on_surface),
+-                weakest: pair(self.surface_container_lowest, self.on_surface),
+-                weaker: pair(self.surface_container_low, self.on_surface),
+-                weak: pair(self.surface_container, self.on_surface),
+-                neutral: pair(self.surface_container_high, self.on_surface),
+-                strong: pair(self.surface_container_highest, self.on_surface),
+-                stronger: pair(self.surface_bright, self.on_surface),
+-                strongest: pair(self.surface_dim, self.on_surface_variant),
++                base: pair(roles.surface, roles.on_surface),
++                weakest: pair(roles.surface_container_lowest, roles.on_surface),
++                weaker: pair(roles.surface_container_low, roles.on_surface),
++                weak: pair(roles.surface_container, roles.on_surface),
++                neutral: pair(roles.surface_container_high, roles.on_surface),
++                strong: pair(roles.surface_container_highest, roles.on_surface),
++                stronger: pair(roles.surface_bright, roles.on_surface),
++                strongest: pair(roles.surface_dim, roles.on_surface_variant),
+             },
+             primary: Primary {
+-                base: pair(self.primary, self.on_primary),
+-                weak: pair(self.primary_container, self.on_primary_container),
+-                strong: pair(self.primary, self.on_primary),
++                base: pair(roles.primary, roles.on_primary),
++                weak: pair(roles.primary_container, roles.on_primary_container),
++                strong: pair(roles.primary, roles.on_primary),
+             },
+             secondary: Secondary {
+-                base: pair(self.secondary, self.on_secondary),
+-                weak: pair(self.secondary_container, self.on_secondary_container),
+-                strong: pair(self.secondary, self.on_secondary),
++                base: pair(roles.secondary, roles.on_secondary),
++                weak: pair(roles.secondary_container, roles.on_secondary_container),
++                strong: pair(roles.secondary, roles.on_secondary),
+             },
+             success: Success {
+-                base: pair(self.outline, self.on_surface),
+-                weak: pair(self.outline_variant, self.on_surface),
+-                strong: pair(self.outline, self.on_surface),
++                base: pair(roles.outline, roles.on_surface),
++                weak: pair(roles.outline_variant, roles.on_surface),
++                strong: pair(roles.outline, roles.on_surface),
+             },
+             warning: Warning {
+-                base: pair(self.tertiary, self.on_tertiary),
+-                weak: pair(self.tertiary_container, self.on_tertiary_container),
+-                strong: pair(self.tertiary, self.on_tertiary),
++                base: pair(roles.tertiary, roles.on_tertiary),
++                weak: pair(roles.tertiary_container, roles.on_tertiary_container),
++                strong: pair(roles.tertiary, roles.on_tertiary),
+             },
+             danger: Danger {
+-                base: pair(self.error, self.on_error),
+-                weak: pair(self.error_container, self.on_error_container),
+-                strong: pair(self.error, self.on_error),
++                base: pair(roles.error, roles.on_error),
++                weak: pair(roles.error_container, roles.on_error_container),
++                strong: pair(roles.error, roles.on_error),
+             },
+-            is_dark: self.mode == AppearanceMode::Dark,
++            is_dark: roles.mode == AppearanceMode::Dark,
+         };
+ 
+-        Theme::custom_with_fn(self.mode.theme_name(source), palette, move |_| extended)
++        Theme::custom_with_fn(roles.mode.theme_name(source), palette, move |_| extended)
+     }
+ 
+     fn from_theme(theme: &Theme) -> Self {
+diff --git a/vendor/iced_winit/src/wayland.rs b/vendor/iced_winit/src/wayland.rs
+index 0a2d242..7e529f2 100644
+--- a/vendor/iced_winit/src/wayland.rs
++++ b/vendor/iced_winit/src/wayland.rs
+@@ -238,14 +238,9 @@ mod imp {
+         else {
+             return;
+         };
+-        let (width, height) = (size.width as i32, size.height as i32);
+-        let corner = corner as i32;
+-        // 两条交叉的长条 = 整窗减四个角。
+-        let region = compositor.create_region(&windows.queue.handle(), ());
+-        region.add(corner, 0, (width - 2 * corner).max(0), height);
+-        region.add(0, corner, width, (height - 2 * corner).max(0));
+-        window.set_opaque_region(Some(&region));
+-        region.destroy();
++        // 整窗底色是半透明玻璃（和 kitty 一样），中心也不能报成不透明，否则合成器不混合后面的模糊。
++        let _ = (size, corner, compositor);
++        window.set_opaque_region(None);
+     }
+ 
+     pub(super) fn window_created(id: Id, window: &winit::window::Window) {

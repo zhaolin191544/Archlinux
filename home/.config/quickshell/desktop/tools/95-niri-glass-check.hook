@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Path
+Target = usr/lib/*.so*
+
+[Action]
+Description = 检查 niri-glass 能否启动...
+When = PostTransaction
+Exec = /usr/local/bin/niri-glass-check
